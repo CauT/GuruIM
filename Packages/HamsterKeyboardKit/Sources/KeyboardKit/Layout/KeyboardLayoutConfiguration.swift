@@ -126,6 +126,7 @@ public extension KeyboardLayoutConfiguration
   {
     let isPortrait = orientation.isPortrait
     if size.isEqual(to: .iPhoneProMaxScreenPortrait, withTolerance: 10)
+      || size.isScreenSize(.iPhoneAirScreenPortrait)
     {
       return isPortrait ? .standardPhoneProMax : .standardPhoneProMaxLandscape
     }

@@ -19,6 +19,9 @@ public struct KeyboardToolbarConfiguration: Codable, Hashable {
   /// 显示应用图标按钮
   public var displayAppIconButton: Bool?
 
+  /// 键盘弹起时选择来源 App 归属
+  public var displaySourceAppButton: Bool?
+
   /// 显示键盘收起键
   public var displayKeyboardDismissButton: Bool?
 
@@ -53,6 +56,7 @@ public struct KeyboardToolbarConfiguration: Codable, Hashable {
     enableToolbar: Bool? = nil,
     heightOfToolbar: Int? = nil,
     displayAppIconButton: Bool? = nil,
+    displaySourceAppButton: Bool? = nil,
     displayKeyboardDismissButton: Bool? = nil,
     heightOfCodingArea: Int? = nil,
     codingAreaFontSize: Int? = nil,
@@ -66,6 +70,7 @@ public struct KeyboardToolbarConfiguration: Codable, Hashable {
     self.enableToolbar = enableToolbar
     self.heightOfToolbar = heightOfToolbar
     self.displayAppIconButton = displayAppIconButton
+    self.displaySourceAppButton = displaySourceAppButton
     self.displayKeyboardDismissButton = displayKeyboardDismissButton
     self.heightOfCodingArea = heightOfCodingArea
     self.codingAreaFontSize = codingAreaFontSize
@@ -82,6 +87,7 @@ public struct KeyboardToolbarConfiguration: Codable, Hashable {
     self.enableToolbar = try container.decodeIfPresent(Bool.self, forKey: .enableToolbar)
     self.heightOfToolbar = try container.decodeIfPresent(Int.self, forKey: .heightOfToolbar)
     self.displayAppIconButton = try container.decodeIfPresent(Bool.self, forKey: .displayAppIconButton)
+    self.displaySourceAppButton = try container.decodeIfPresent(Bool.self, forKey: .displaySourceAppButton)
     self.displayKeyboardDismissButton = try container.decodeIfPresent(Bool.self, forKey: .displayKeyboardDismissButton)
     self.heightOfCodingArea = try container.decodeIfPresent(Int.self, forKey: .heightOfCodingArea)
     self.candidateLabelFontSize = try container.decodeIfPresent(Int.self, forKey: .candidateLabelFontSize)
@@ -97,6 +103,7 @@ public struct KeyboardToolbarConfiguration: Codable, Hashable {
     case enableToolbar
     case heightOfToolbar
     case displayAppIconButton
+    case displaySourceAppButton
     case displayKeyboardDismissButton
     case heightOfCodingArea
     case codingAreaFontSize
@@ -113,6 +120,7 @@ public struct KeyboardToolbarConfiguration: Codable, Hashable {
     try container.encodeIfPresent(self.enableToolbar, forKey: .enableToolbar)
     try container.encodeIfPresent(self.heightOfToolbar, forKey: .heightOfToolbar)
     try container.encodeIfPresent(self.displayAppIconButton, forKey: .displayAppIconButton)
+    try container.encodeIfPresent(self.displaySourceAppButton, forKey: .displaySourceAppButton)
     try container.encodeIfPresent(self.displayKeyboardDismissButton, forKey: .displayKeyboardDismissButton)
     try container.encodeIfPresent(self.heightOfCodingArea, forKey: .heightOfCodingArea)
     try container.encodeIfPresent(self.codingAreaFontSize, forKey: .codingAreaFontSize)

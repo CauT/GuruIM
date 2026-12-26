@@ -42,7 +42,9 @@ let package = Package(
         "HamsterFileServer",
       ],
       path: "Sources",
-      resources: [.process("Resources")]
+      resources: [
+        .process("Resources/Images.xcassets"),
+      ]
     ),
     .testTarget(
       name: "HamsteriOSTests",

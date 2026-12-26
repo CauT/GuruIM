@@ -27,6 +27,7 @@ protocol SubViewControllerFactory {
   func makeGoogleDriveViewController() -> GoogleDriveViewController
   func makeLogViewController() -> LogViewController
   func makeInputMethodSettingsViewController() -> InputMethodSettingsViewController
+  func makeQuickTextViewController() -> QuickTextViewController
 }
 
 open class MainViewController: UISplitViewController {
@@ -78,6 +79,9 @@ open class MainViewController: UISplitViewController {
 
   private lazy var inputMethodSettingsViewController: InputMethodSettingsViewController
     = subViewControllerFactory.makeInputMethodSettingsViewController()
+
+  private lazy var quickTextViewController: QuickTextViewController
+    = subViewControllerFactory.makeQuickTextViewController()
 
   private lazy var aboutViewController: AboutViewController
     = subViewControllerFactory.makeAboutViewController()
@@ -193,6 +197,8 @@ extension MainViewController {
       presentLogViewController()
     case .inputMethodSettings:
       presentInputMethodSettingsViewController()
+    case .quickText:
+      presentQuickTextViewController()
     case .about:
       presentAboutViewController()
     case .main:
@@ -264,6 +270,10 @@ extension MainViewController {
 
   func presentInputMethodSettingsViewController() {
     presentViewController(inputMethodSettingsViewController)
+  }
+
+  func presentQuickTextViewController() {
+    presentViewController(quickTextViewController)
   }
 
   func presentAboutViewController() {

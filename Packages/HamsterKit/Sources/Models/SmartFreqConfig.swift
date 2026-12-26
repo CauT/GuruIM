@@ -16,7 +16,7 @@ public struct SmartFreqConfig: Codable {
 
   public init(
     isEnabled: Bool = false,
-    intervalMinutes: Int = 24 * 60,
+    intervalMinutes: Int = 60,
     monthlyTokenBudget: Int = 0,
     monthlyTokensUsed: Int = 0,
     budgetMonth: String = "",

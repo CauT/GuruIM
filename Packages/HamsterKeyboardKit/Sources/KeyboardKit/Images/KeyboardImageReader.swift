@@ -30,7 +30,6 @@ public class HamsterUIImage: KeyboardImageReader {
   public lazy var keyboardBackspaceRtl: UIImage = .init(systemName: "delete.right")!
   public lazy var keyboardCommand: UIImage = .init(systemName: "command")!
   public lazy var keyboardControl: UIImage = .init(systemName: "control")!
-  public lazy var keyboardDictation: UIImage = .init(systemName: "mic")!
   public lazy var keyboardDismiss: UIImage = .init(systemName: "keyboard.chevron.compact.down")!
   public lazy var keyboardEmail: UIImage = .init(systemName: "envelope")!
   public lazy var keyboardEmoji: UIImage = .asset("keyboardEmoji")!

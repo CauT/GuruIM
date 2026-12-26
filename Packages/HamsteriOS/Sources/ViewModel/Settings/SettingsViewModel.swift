@@ -121,6 +121,14 @@ public class SettingsViewModel: ObservableObject {
           }
         ),
         .init(
+          icon: UIImage(systemName: "text.badge.plus")!.withTintColor(.systemBlue),
+          text: "快捷输入",
+          accessoryType: .disclosureIndicator,
+          navigationAction: { [unowned self] in
+            self.mainViewModel.subViewSubject.send(.quickText)
+          }
+        ),
+        .init(
           icon: UIImage(systemName: "wifi")!,
           text: "Wi-Fi上传方案",
           accessoryType: .disclosureIndicator,
@@ -138,6 +146,14 @@ public class SettingsViewModel: ObservableObject {
         ),
       ]),
       SettingSectionModel(title: "键盘相关", items: [
+        .init(
+          icon: UIImage(systemName: "slider.horizontal.3")!,
+          text: "输入法设置",
+          accessoryType: .disclosureIndicator,
+          navigationAction: { [unowned self] in
+            self.mainViewModel.subViewSubject.send(.inputMethodSettings)
+          }
+        ),
         .init(
           icon: UIImage(systemName: "keyboard")!,
           text: "键盘设置",
@@ -212,7 +228,62 @@ public class SettingsViewModel: ObservableObject {
           }
         ),
       ]),
+      .init(
+        title: "纠错分析",
+        footer: "基于选择候选前的删除重打记录统计；当前首批重点：g、a、n、u、i、h。",
+        items: [
+        .init(
+          icon: UIImage(systemName: "chart.bar.xaxis")!.withTintColor(.systemOrange),
+          text: "高频错键榜",
+          type: .settings,
+          textValue: {
+            TypingCorrectionService.shared.highFrequencyWrongKeySummary()
+          }
+        ),
+        .init(
+          text: "记录纠错 CSV",
+          type: .toggle,
+          toggleValue: {
+            TypingCorrectionService.shared.isEnabled
+          },
+          toggleHandled: { enabled in
+            TypingCorrectionService.shared.isEnabled = enabled
+          }
+        ),
+        .init(
+          text: "清除纠错记录",
+          textTintColor: .systemRed,
+          type: .button,
+          buttonAction: { [weak self] in
+            TypingCorrectionService.shared.clearAll()
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            await MainActor.run {
+              self?.tableReloadSubject.send(true)
+            }
+            await ProgressHUD.success("已清除纠错记录", interaction: false, delay: 1.0)
+          }
+        ),
+      ]),
       .init(title: "调试", items: [
+        .init(
+          text: "写入调试日志",
+          type: .toggle,
+          toggleValue: {
+            LogService.shared.isEnabled
+          },
+          toggleHandled: { enabled in
+            LogService.shared.isEnabled = enabled
+          }
+        ),
+        .init(
+          text: "清除调试日志",
+          textTintColor: .systemRed,
+          type: .button,
+          buttonAction: {
+            LogService.shared.clear()
+            await ProgressHUD.success("已清除日志", interaction: false, delay: 1.0)
+          }
+        ),
         .init(
           icon: UIImage(systemName: "ladybug")!.withTintColor(.systemGray),
           text: "调试日志",

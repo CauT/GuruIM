@@ -14,6 +14,10 @@ public struct SmartFreqResult: Codable, Identifiable {
   public let newPhraseCount: Int
   /// 本次消耗的 Token 数
   public let tokensUsed: Int
+  /// 本次生成的规则详情（每行一条，供查看日志）
+  public let details: [String]
+  /// 文件写入是否成功
+  public let writeSuccess: Bool
 
   public init(
     id: UUID = UUID(),
@@ -22,7 +26,9 @@ public struct SmartFreqResult: Codable, Identifiable {
     boostCount: Int,
     demoteCount: Int,
     newPhraseCount: Int,
-    tokensUsed: Int
+    tokensUsed: Int,
+    details: [String] = [],
+    writeSuccess: Bool = true
   ) {
     self.id = id
     self.date = date
@@ -31,5 +37,7 @@ public struct SmartFreqResult: Codable, Identifiable {
     self.demoteCount = demoteCount
     self.newPhraseCount = newPhraseCount
     self.tokensUsed = tokensUsed
+    self.details = details
+    self.writeSuccess = writeSuccess
   }
 }

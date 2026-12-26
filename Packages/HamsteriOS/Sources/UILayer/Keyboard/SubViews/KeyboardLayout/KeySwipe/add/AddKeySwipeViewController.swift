@@ -7,6 +7,7 @@
 
 import Combine
 import HamsterKeyboardKit
+import HamsterKit
 import HamsterUIKit
 import ProgressHUD
 import UIKit
@@ -36,13 +37,30 @@ class AddKeySwipeViewController: NibLessViewController {
       .receive(on: DispatchQueue.main)
       .sink { [unowned self] option, saveAction in
         if option == .character || option == .symbol {
-          alertText(alertTitle: "字符", submitTitle: "保存", submitCallback: { textField in
+          alertText(alertTitle: option == .character ? "文本" : "符号", submitTitle: "保存", submitCallback: { textField in
             guard let char = textField.text, !char.isEmpty else {
-              ProgressHUD.failed("字符不能为空")
+              ProgressHUD.failed("文本不能为空")
               return
             }
             let action: KeyboardAction = option == .character ? .character(char) : .symbol(Symbol(char: char))
             saveAction(action)
+          })
+          return
+        }
+
+        if option == .quickText {
+          let entries = QuickTextStore.shared.directInsertEntries()
+          guard !entries.isEmpty else {
+            ProgressHUD.failed("没有可直插的快捷文本")
+            return
+          }
+          alertOptionSheet(alertTitle: "快捷文本", addAlertOptions: { optionMenu in
+            entries.forEach { entry in
+              let title = entry.trigger.isEmpty ? entry.title : "\(entry.title)（\(entry.trigger)）"
+              optionMenu.addAction(UIAlertAction(title: title, style: .default) { _ in
+                saveAction(.quickText(entry.id))
+              })
+            }
           })
           return
         }

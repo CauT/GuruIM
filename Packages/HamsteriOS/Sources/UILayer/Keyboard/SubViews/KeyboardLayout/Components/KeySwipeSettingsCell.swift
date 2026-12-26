@@ -6,6 +6,7 @@
 //
 
 import HamsterKeyboardKit
+import HamsterKit
 import UIKit
 
 private extension UIConfigurationStateCustomKey {
@@ -166,6 +167,8 @@ extension KeyboardAction {
       return char
     case .keyboardType(let type):
       return type.label
+    case .quickText(let id):
+      return QuickTextStore.shared.entry(id: id)?.title ?? "快捷文本"
     default:
       return ""
     }

@@ -58,14 +58,6 @@ public class KeyboardContext: ObservableObject {
   public var deviceType: DeviceType = .current
 
   /**
-   Whether or not the input controller has a dictation key.
-
-   是否有听写按键。
-   */
-  @Published
-  public var hasDictationKey: Bool = false
-
-  /**
    Whether or not the extension has been given full access.
 
    扩展程序是否已被授予完全访问权限。
@@ -101,23 +93,6 @@ public class KeyboardContext: ObservableObject {
    */
   @Published
   public var isKeyboardFloating = false
-
-  /**
-   An optional dictation replacement action, which will be
-   used by some ``KeyboardLayoutProvider`` implementations.
-
-   可选的听写替换操作，某些 ``KeyboardLayoutProvider`` 实现将使用该操作。
-
-   > Warning: This will be deprecated and not used anymore
-   in KeyboardKit 7.9.9, then eventually removed in 8.0. A
-   replacement is to use a custom ``KeyboardLayoutProvider``
-   instead, which allows greater configuration options.
-
-   > 警告：在 KeyboardKit 7.9.9 中将被废弃并不再使用，最终将在 8.0 中移除。
-   > 取而代之的是使用自定义的 ``KeyboardLayoutProvider`` ，它允许更多的配置选项。
-   */
-  @Published
-  public var keyboardDictationReplacement: KeyboardAction?
 
   /**
    The keyboard type that is currently used.
@@ -219,6 +194,24 @@ public class KeyboardContext: ObservableObject {
   @Published
   public var mainTextDocumentProxy: UITextDocumentProxy = PreviewTextDocumentProxy()
 
+  public private(set) var typingCorrectionKeyTapTrace: [TypingCorrectionKeyTap] = []
+
+  private let typingCorrectionKeyTapTraceLimit = 80
+
+  public func appendTypingCorrectionKeyTap(_ tap: TypingCorrectionKeyTap) {
+    guard HamsterConstants.isTypingCorrectionCollectionEnabled else { return }
+    guard TypingCorrectionService.shared.isEnabled else { return }
+    typingCorrectionKeyTapTrace.append(tap)
+    if typingCorrectionKeyTapTrace.count > typingCorrectionKeyTapTraceLimit {
+      typingCorrectionKeyTapTrace = Array(typingCorrectionKeyTapTrace.suffix(typingCorrectionKeyTapTraceLimit))
+    }
+  }
+
+  public func resetTypingCorrectionKeyTapTrace() {
+    guard !typingCorrectionKeyTapTrace.isEmpty else { return }
+    typingCorrectionKeyTapTrace.removeAll(keepingCapacity: true)
+  }
+
   /**
    The text document proxy that is currently active.
 
@@ -246,6 +239,30 @@ public class KeyboardContext: ObservableObject {
   /// 候选区域状态
   @Published
   public var candidatesViewState: CandidateBarView.State = .collapse
+
+  /// 剪贴板来源 App 待确认提示（有值时显示在来源 App 归属选择中）
+  @Published
+  public var clipboardSourceAppPrompt: String? = nil
+
+  /// 是否展示来源 App 归属选择（来源缺失时也可展示通用确认文案）
+  @Published
+  public var shouldShowClipboardSourceConfirmPrompt: Bool = false
+
+  /// 本次会话是否已手动关闭来源 App 归属选择
+  @Published
+  public var didDismissClipboardSourcePromptInSession: Bool = false
+
+  /// 是否展开“来源 App 归属选择”面板
+  @Published
+  public var isClipboardSourceEditorVisible: Bool = false
+
+  /// 用户上一次选择的来源 App（默认值）
+  @Published
+  public var defaultClipboardSourceApp: String? = nil
+
+  /// 本次键盘会话内用户已确认的来源 App
+  @Published
+  public var confirmedClipboardSourceApp: String? = nil
 
   /**
    Hamster 应用配置
@@ -372,7 +389,14 @@ public class KeyboardContext: ObservableObject {
 
   /// 工具栏应用图标按钮
   var displayAppIconButton: Bool {
-    hamsterConfiguration?.toolbar?.displayAppIconButton ?? false
+    hamsterConfiguration?.toolbar?.displayAppIconButton ?? true
+  }
+
+  /// 键盘弹起时是否直接显示来源 App 归属选择。
+  ///
+  /// 不复用历史的 displayAppIconButton，避免旧配置关闭键盘图标时把来源 App 归属选择也关闭。
+  var displaySourceAppButton: Bool {
+    hamsterConfiguration?.toolbar?.displaySourceAppButton ?? true
   }
 
   /// 工具栏键盘 dismiss 按键
@@ -392,7 +416,7 @@ public class KeyboardContext: ObservableObject {
 
   /// 工具栏高度
   var heightOfToolbar: CGFloat {
-    CGFloat(hamsterConfiguration?.toolbar?.heightOfToolbar ?? 55)
+    CGFloat(hamsterConfiguration?.toolbar?.heightOfToolbar ?? 56)
   }
 
   /// 工具栏编码区高度
@@ -532,6 +556,10 @@ public class KeyboardContext: ObservableObject {
 
   var showUppercasedCharacterOnChineseKeyboard: Bool {
     hamsterConfiguration?.keyboard?.showUppercasedCharacterOnChineseKeyboard ?? true
+  }
+
+  var enableEnglishSuggestionsOnChineseKeyboard: Bool {
+    hamsterConfiguration?.keyboard?.enableEnglishSuggestionsOnChineseKeyboard ?? false
   }
 
   var enableNineGridOfNumericKeyboard: Bool {
@@ -734,9 +762,6 @@ extension KeyboardContext {
    将上下文与键盘输入视图控制器的当前状态同步。
    */
   func syncAfterAsync(with controller: KeyboardInputViewController) {
-//    if hasDictationKey != controller.hasDictationKey {
-//      hasDictationKey = controller.hasDictationKey
-//    }
     if hasFullAccess != controller.hasFullAccess {
       hasFullAccess = controller.hasFullAccess
     }

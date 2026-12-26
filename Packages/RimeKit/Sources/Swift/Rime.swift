@@ -56,11 +56,9 @@ public class Rime {
     // utilities.cc:365] Check failed: !IsGoogleLoggingInitialized() You called InitGoogleLogging() twice!
     // 所以需要判断是否首次运行
     traits.appName = "rime.Hamster"
-    if !models.isEmpty {
-      traits.modules = models
-//    traits.modules = ["core", "dict", "gears", "levers", "lua"]
-//    traits.modules = ["core", "dict", "gears", "lua"]
-    }
+    // INFO contains per-key dictionary traces. Never enable it in production.
+    traits.minLogLevel = 1
+    traits.modules = models.isEmpty ? ["default", "levers", "lua"] : models
     return traits
   }
 
@@ -74,8 +72,12 @@ public class Rime {
 
   public func setupRime(_ traits: IRimeTraits) {
     if isFirstRun {
+      IRimeLogCapture.installHandler { severity, message in
+        LogService.shared.log(message, level: severity >= 2 ? .error : .warn, tag: "RIME")
+      }
       rimeAPI.setup(traits)
       isFirstRun = false
+      LogService.shared.cleanLegacyRimeLogs()
     }
   }
 
@@ -183,6 +185,10 @@ public class Rime {
     return rimeAPI.selectCandidate(session, andIndex: Int32(index))
   }
 
+  public func deleteCandidate(index: Int) -> Bool {
+    return rimeAPI.deleteCandidate(session, andIndex: Int32(index))
+  }
+
   // index: 指candidates索引, 从0开始
   // count: 指每次获取的总数量
   // 注意: 举例每页10个候选字
@@ -200,6 +206,52 @@ public class Rime {
       }
     }
     return []
+  }
+
+  public func candidateList(forInputKeys inputKeys: String, schemaId: String? = nil, count: Int) -> [CandidateWord] {
+    let trimmedInput = inputKeys.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmedInput.isEmpty, count > 0 else { return [] }
+    return candidateLists(forInputKeys: [trimmedInput], schemaId: schemaId, count: count)[trimmedInput] ?? []
+  }
+
+  public func candidateLists(forInputKeys inputKeysList: [String], schemaId: String? = nil, count: Int) -> [String: [CandidateWord]] {
+    let normalizedInputs = inputKeysList
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
+    guard !normalizedInputs.isEmpty, count > 0 else { return [:] }
+
+    let querySession = rimeAPI.createSession()
+    guard querySession != 0 else { return [:] }
+    defer {
+      rimeAPI.destroySession(querySession)
+    }
+
+    let resolvedSchemaId = schemaId?.isEmpty == false ? schemaId : currentInputSchema
+    if let resolvedSchemaId, !resolvedSchemaId.isEmpty {
+      _ = rimeAPI.selectSchema(querySession, andSchemaId: resolvedSchemaId)
+    }
+    if !currentSimplifiedModeKey.isEmpty {
+      rimeAPI.setOption(querySession, andOption: currentSimplifiedModeKey, andValue: currentSimplifiedModeValue)
+    }
+    rimeAPI.setOption(querySession, andOption: Self.asciiModeKey, andValue: false)
+
+    var result: [String: [CandidateWord]] = [:]
+    for inputKeys in normalizedInputs {
+      rimeAPI.cleanComposition(querySession)
+      for key in inputKeys {
+        _ = rimeAPI.processKey(String(key), andSession: querySession)
+      }
+
+      let candidates = rimeAPI.getCandidateWith(
+        0,
+        andCount: Int32(count),
+        andSession: querySession
+      )
+      result[inputKeys] = candidates?.map {
+        CandidateWord(text: $0.text ?? "", comment: $0.comment ?? "")
+      } ?? []
+    }
+    return result
   }
 
   public func getInputKeys() -> String {

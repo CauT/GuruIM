@@ -7,6 +7,7 @@
 //
 
 import AudioToolbox
+import UIKit
 
 /**
  This engine uses system features to trigger audio feedbacks.
@@ -38,9 +39,24 @@ open class StandardAudioFeedbackEngine: AudioFeedbackEngine {
     switch audio {
     case .none: return
     default:
-      DispatchQueue.global().async {
-        AudioServicesPlaySystemSound(audio.id)
+      if Thread.isMainThread {
+        play(audio)
+      } else {
+        DispatchQueue.main.async { [weak self] in
+          self?.play(audio)
+        }
       }
+    }
+  }
+
+  private func play(_ audio: AudioFeedback) {
+    switch audio {
+    case .none:
+      return
+    case .custom:
+      AudioServicesPlaySystemSound(audio.id)
+    case .input, .delete, .system:
+      UIDevice.current.playInputClick()
     }
   }
 }

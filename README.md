@@ -196,7 +196,7 @@ cd GuruIM
 make framework
 ```
 
-> Dependencies include librime, libglog, libleveldb, etc. as prebuilt xcframeworks, downloaded automatically by `Makefile`.
+> Verify the base XCFrameworks in `Frameworks/` before continuing. If the upstream download is unavailable, use a matching local set with both device and simulator slices. The Lua plugin is separate: if `Frameworks/librimeLua.xcframework` is missing, run `scripts/build_rime_lua.sh` with Xcode, CMake and Boost 1.90 headers. See [native build inputs and checksums](docs/harness/RIME_LOGGING_REPAIR.md).
 
 **3. Download built-in input schemas**
 
@@ -216,7 +216,7 @@ Select the `Hamster` scheme in Xcode, connect a device or simulator, and run.
 
 #### Troubleshooting
 
-- **Platform mismatch error**: `make framework` automatically patches xcframework platform flags (changes device flag to Simulator).
+- **Platform mismatch error**: Verify that the selected slice was built for the target platform. The download script does not patch platform flags.
 - **Undefined symbol error**: Resolved via `-alias` linker flags in `OTHER_LDFLAGS` to bridge glog old/new API symbol differences. See `CLAUDE.md`.
 
 ---
@@ -480,7 +480,7 @@ cd GuruIM
 make framework
 ```
 
-> 依赖 librime、libglog、libleveldb 等预编译 xcframework，由 `Makefile` 自动下载。
+> 继续前检查 `Frameworks/` 中的基础库。若上游下载不可用，需使用匹配的本地真机和模拟器双平台库。Lua 插件独立构建：缺少 `Frameworks/librimeLua.xcframework` 时，安装 Xcode、CMake 和 Boost 1.90 头文件后运行 `scripts/build_rime_lua.sh`。详见[构建输入与校验值](docs/harness/RIME_LOGGING_REPAIR.md)。
 
 **3. 下载内置输入方案**
 
@@ -500,7 +500,7 @@ xed .
 
 #### 常见问题
 
-- **编译报 platform 不匹配**：运行 `make framework` 会自动对 xcframework 做 platform 补丁（将 device 标志修改为 Simulator）。
+- **编译报 platform 不匹配**：核对选用的库切片是否针对目标平台构建。下载脚本不会修补平台标记。
 - **链接报符号找不到**：已通过 `OTHER_LDFLAGS` 中的 `-alias` 桥接 glog 新旧 API 符号差异，详见 `CLAUDE.md`。
 
 ---

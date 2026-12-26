@@ -1,145 +1,140 @@
-# Hamster iOS 工程编译指南
+# CLAUDE.md
 
-## 项目背景
+Persistent project guidance for Claude Code and other coding agents working on Hamster.
+Keep this file short, accurate, and operational. Add rules only when they are repeatedly useful.
 
-Hamster 是基于 RIME 的 iOS 输入法，依赖一批预编译 xcframework（librime、libglog、libleveldb 等）。
-这些库来自 LibrimeKit，原始仓库已不可访问（404）。当前使用的是 simulator-only 构建，
-通过二进制补丁将 platform 标志统一为 iOS Simulator（platform=7）。
+## Instruction Compatibility
 
----
+- Codex agents must treat this file as AGENTS-equivalent project guidance and merge it with `AGENTS.md`.
+- Before substantial work, read `AGENTS.md`, this file, and `docs/harness/README.md`.
+- Use `docs/harness/` as the durable system of record for recurring debugging, validation, performance, and workflow rules.
+- If instructions conflict, follow the more specific local rule and the required validation in `docs/harness/ACCEPTANCE_GATES.md`.
 
-## 预编译二进制处理原则
+## Working Principles
 
-### 原则 1：先扫描，再操作
+- Make surgical changes.
+- Do not refactor unrelated code.
+- Do not add features that were not requested.
+- Prefer simple, explicit code over clever abstractions.
+- Match existing naming, file structure, and style.
+- Ask before large architectural changes or unclear product behavior.
+- If something cannot be verified, state that clearly.
 
-拿到任何预编译 `.a` / xcframework，第一步是用工具建立基线，不要靠猜测：
+## Project Context
 
-```bash
-# 检查所有 .a 文件的 Mach-O platform 标志
-for f in Frameworks/**/*.a; do
-  echo "=== $f ==="
-  otool -l "$f" | grep -A4 "LC_BUILD_VERSION\|LC_VERSION_MIN"
-done
+- Hamster is an iOS keyboard extension and host app based on RIME.
+- Current bundle IDs are `com.desgemini.guru` and `com.desgemini.guru.keyboard`.
+- Current App Group is `group.com.desgemini.guru`.
+- The project must keep both simulator and physical-device build support unless the user explicitly changes that requirement.
+- Keyboard hot paths are sensitive: startup, key taps, haptics, audio, candidate refresh, RIME calls, timers, logging, and settings-backed polling must stay cheap.
 
-# 检查实际导出符号（用于和头文件对照）
-nm path/to/lib.a | grep "符号关键词"
-```
+## Project Commands
 
-**不要**：看到链接报错才去查。**要**：编译前一次性扫描所有库。
+Common validation commands:
 
-### 原则 2：头文件版本必须与库版本严格对应
+- Docs-only check: `git diff --check`
+- Full performance/build gate: `scripts/perf_gate.sh`
+- Fast local gate during iteration: `scripts/perf_gate.sh --fast`
+- Trusted physical-device gate: `scripts/perf_gate.sh --device`
+- Feature impact matrix: `scripts/perf_feature_matrix.sh`
+- HamsterKeyboardKit package XCTest: `bash scripts/test_hamster_keyboard_kit.sh`
+- Simulator app build: `xcodebuild -project Hamster.xcodeproj -scheme Hamster -configuration Debug -destination 'platform=iOS Simulator,name=iPhone Air,OS=latest' build`
+- Generic iOS build: `xcodebuild -project Hamster.xcodeproj -scheme Hamster -configuration Debug -destination 'generic/platform=iOS' build`
 
-预编译库的头文件与库本身可能版本不一致，用新头文件套在旧库上会导致结构体越界访问。
+Do not guess commands when a script, Xcode scheme, Swift package manifest, or harness doc already defines the workflow.
 
-检查方法：
-```bash
-# 确认库实际提供了头文件声明的函数
-nm lib.a | grep "期望的函数名"
-```
+## Verification
 
-如果某个函数在头文件里有声明但 `nm` 找不到，说明版本不匹配。使用 `data_size`（RIME API 的版本控制字段）或 NULL 检查做运行时守卫：
+After meaningful code changes:
 
-```objc
-// RIME API 版本守卫示例
-RimeApi* api = rime_get_api();
-ptrdiff_t offset = (char*)&api->newer_field - (char*)&api->data_size;
-if (offset < api->data_size && api->newer_field) {
-    // 安全调用新 API
-} else {
-    // 回退到旧 API
-}
-```
+1. Run the smallest relevant test or build first when useful.
+2. Run `scripts/perf_gate.sh` before final response unless the user explicitly asks to skip validation.
+3. Do not treat `--fast` as final validation; it skips the final app build.
+4. If the gate fails, fix the issue and rerun it, or report the blocking failure directly.
+5. If a check cannot be run, explain why and describe what remains unverified.
 
-### 原则 3：平台标志不匹配要一次性修全
+For docs-only changes, `git diff --check` is sufficient unless compiled code also changed.
 
-多个库 platform 标志不一致时，用脚本一次性扫描并批量修复，不要等链接报错再逐个处理：
+## Change Scope
 
-```bash
-# 扫描所有库的 platform（2=iOS device, 7=iOS Simulator）
-python3 -c "
-import glob, struct
-for path in glob.glob('Frameworks/**/*.a', recursive=True):
-    with open(path, 'rb') as f:
-        data = f.read()
-    # 查找 LC_BUILD_VERSION (0x32) 的 platform 字段
-    ...
-"
-```
+- Touch only files required for the task.
+- Do not reformat unrelated files.
+- Do not rename symbols unless necessary.
+- Do not remove pre-existing dead code unless asked.
+- Remove unused code introduced by your own changes.
+- Keep diffs easy to review.
+- Every changed line should trace back to the user request.
 
----
+## Heavy Feature Gates
 
-## 链接兼容性原则
+Keep these behind explicit `HamsterConstants` gates unless a task explicitly enables or measures them:
 
-### 原则 4：符号名不匹配优先用链接器 -alias，不要写汇编 trampoline
+- Synchronous fuzzy RIME candidate queries.
+- Keyboard startup collection work.
+- Typing-correction CSV writes.
+- Timers or polling inside the keyboard extension.
+- Runtime-heavy feature gates default to `false` after the 2026-05-17 all-switches rollback for true-device keyboard lag. Keep fuzzy candidates, startup collection, typing-correction collection, and adaptive touch polygons disabled unless a task explicitly measures or enables them.
+- Legacy white selected/pressed key visual state: `HamsterConstants.isWhiteSelectedStateEnabled` defaults to `true`; it is a visual rollback gate, not a runtime-heavy feature.
 
-C++ 符号因 API 版本差异（如参数类型从 `int` 变为具名 enum）导致 mangled name 不同时，
-正确做法是链接器 `-alias` flag，而不是汇编 trampoline。
+When enabling a heavy feature, add or update a feature-impact benchmark before treating it as safe.
 
-**原因**：ARM64 `b` 指令只能跳转 ±128MB，SPM 静态链接不做重定位，
-超出范围时 branch target 变成垃圾地址，导致 `EXC_BAD_ACCESS PC alignment` crash。
+## Dependencies
 
-```
-# 在 Xcode project.pbxproj 的 OTHER_LDFLAGS 中添加：
-# -alias <库中实际存在的符号> <调用方期望的符号>
--Xlinker -alias -Xlinker __ZN6google10LogMessageC1EPKciNS_11LogSeverityE \
--Xlinker __ZN6google10LogMessageC1EPKcii
-```
+- Do not add production dependencies without justification.
+- Prefer utilities already present in the repository.
+- If adding a dependency, explain why existing code is insufficient and whether it affects bundle size, security, or maintenance.
+- Do not change RIME, glog, leveldb, or other precompiled binary artifacts without first recording a scan baseline.
 
-验证 alias 是否生效：
-```bash
-nm path/to/binary | grep "期望的符号"
-# 两个符号应指向同一地址
-```
+## RIME And Binary Rules
 
-### 原则 5：链接 flag 要同时加到所有使用该库的 target
+Before changing precompiled `.a` or `.xcframework` artifacts:
 
-同一个库被多个 target 链接时（如主 app + keyboard extension），
-链接 flag 需要同时加到所有 target 的 build configuration（Debug + Release），不能遗漏。
+- Inspect `Info.plist`, `otool -l`, and `nm` output first.
+- Verify simulator and device slices explicitly.
+- Verify headers match exported symbols.
+- Apply linker flags consistently to all relevant targets and configurations.
+- Prefer linker `-alias` for C++ symbol compatibility problems; do not add assembly trampolines.
+- Use RIME API version guards when struct fields may not exist in the linked binary.
 
----
+## Testing Rules
 
-## 调试崩溃原则
+When fixing a bug:
 
-### 原则 6：EXC_BAD_ACCESS PC alignment crash 的排查路径
+1. Reproduce it with a test, log sequence, screenshot, crash report, or concrete command when feasible.
+2. Make the smallest fix.
+3. Confirm the failing path is covered after the fix.
+4. Run the applicable gate from `docs/harness/ACCEPTANCE_GATES.md`.
 
-PC 地址非 4 字节对齐（如 `0xb880e2`）时，这是跳转到了无效地址：
+When adding a feature:
 
-1. 检查崩溃报告的 `usedImages`，找 PC 所属 image（base=0 说明是绝对地址，不在任何合法 image 中）
-2. 检查调用栈，找到发起跳转的函数
-3. 用 `nm` 确认该函数内引用的所有符号是否都已正确 resolve
-4. 检查是否有函数指针从结构体越界位置读取（struct 版本不匹配）
+1. Add or update tests for expected behavior when the behavior is deterministic.
+2. Add edge-case tests for validation, permissions, persistence, public APIs, or keyboard hot paths.
+3. Keep optional or heavy behavior behind an explicit gate, and measure it before changing the default.
 
-### 原则 7：利用 DiagnosticReports 分析 extension crash
+## Planning
 
-keyboard extension 崩溃时 Xcode console 无输出，崩溃日志在：
+For large features, migrations, significant refactors, or multi-file architectural changes:
 
-```
-~/Library/Logs/DiagnosticReports/HamsterKeyboard-*.ips
-```
+- Create or update `PLANS.md` if the plan needs to outlive the current turn.
+- Include goal, assumptions, affected files, implementation steps, verification steps, and rollback considerations.
+- Do not start large implementation work until the plan is clear.
 
-解析方式：
-```bash
-python3 -c "
-import json
-with open('crash.ips') as f:
-    content = f.read()
-idx = content.index('\n{')
-body = json.loads(content[idx:])
-crashed = next(t for t in body['threads'] if t.get('triggered'))
-print('PC:', hex(crashed['threadState']['pc']['value']))
-for f in crashed['frames'][:10]:
-    print(f)
-"
-```
+## Code Review
 
----
+When asked to review code:
 
-## 当前工程状态
+- Prioritize correctness, security, regressions, and maintainability.
+- Do not focus on style unless it affects readability or violates project conventions.
+- Identify risky assumptions.
+- Suggest concrete fixes.
+- Reference `code_review.md` if present.
 
-- **构建目标**：iOS Simulator only（arm64）
-- **DEVELOPMENT_TEAM**：`2E5A2Y6BLT`（付费开发者账号）
-- **Bundle ID 前缀**：`com.donglingyong.Hamster`
-- **App Group**：`group.com.donglingyong.Hamster`
-- **xcframework platform**：全部已补丁为 iOS Simulator（platform=7）
-- **glog 兼容**：通过 `-alias` linker flag 桥接新旧 API 符号差异
-- **SbxlmKeyboard**：已从 build scheme 中移除（librime-sbxlm 兼容问题未解决）
+## Documentation
+
+Update `docs/harness/` when behavior, public APIs, configuration, validation commands, performance baselines, or recurring debugging knowledge changes.
+Do not add documentation for purely internal implementation details unless it prevents likely future confusion.
+
+## Communication
+
+Before non-trivial implementation, briefly state the intended approach and assumptions.
+After implementation, summarize what changed, what was verified, what was not verified, and any remaining risks.

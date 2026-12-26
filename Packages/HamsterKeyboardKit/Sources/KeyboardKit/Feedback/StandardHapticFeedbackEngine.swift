@@ -59,6 +59,7 @@ open class StandardHapticFeedbackEngine: HapticFeedbackEngine {
    某种触觉反馈类型的 trigger。
    */
   open func trigger(_ feedback: HapticFeedback) {
+    prepare(feedback)
     switch feedback {
     case .error: triggerNotification(.error)
     case .success: triggerNotification(.success)
@@ -71,6 +72,7 @@ open class StandardHapticFeedbackEngine: HapticFeedbackEngine {
     case .selectionChanged: selectionGenerator.selectionChanged()
     case .none: return
     }
+    prepare(feedback)
   }
 }
 

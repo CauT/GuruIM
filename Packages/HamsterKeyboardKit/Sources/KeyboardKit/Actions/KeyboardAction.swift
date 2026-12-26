@@ -58,10 +58,6 @@ public enum KeyboardAction: Codable, Hashable {
   /// 自定义操作，您可以随意处理。
   case custom(named: String)
 
-  /// Represents a dictation key.
-  /// 代表听写键。
-  case dictation
-
   /// Dismisses the keyboard when released.
   /// 松开后关闭键盘。
   case dismissKeyboard
@@ -168,6 +164,9 @@ public enum KeyboardAction: Codable, Hashable {
   /// 快捷指令
   case shortCommand(ShortcutCommand)
 
+  /// 快捷文本，使用 QuickTextStore 中的条目 id 直接插入内容。
+  case quickText(String)
+
   // 注意: 新增类型后补充 hash 代码
   public func hash(into hasher: inout Hasher) {
     switch self {
@@ -178,7 +177,6 @@ public enum KeyboardAction: Codable, Hashable {
     case .command: hasher.combine("command")
     case .control: hasher.combine("control")
     case .custom(let ls): hasher.combine("custom(\(ls))")
-    case .dictation: hasher.combine("dictation")
     case .dismissKeyboard: hasher.combine("dismissKeyboard")
     case .emoji(let ls): hasher.combine("emoji(\(ls.char))")
     case .emojiCategory(let ls): hasher.combine("emojiCategory(\(ls.rawValue))")
@@ -206,6 +204,7 @@ public enum KeyboardAction: Codable, Hashable {
     case .cleanSpellingArea: hasher.combine("cleanSpellingArea")
     case .delimiter: hasher.combine("delimiter")
     case .shortCommand(let ls): hasher.combine("shortCommand(\(ls.rawValue))")
+    case .quickText(let id): hasher.combine("quickText(\(id))")
     case .url(let url, let id): hasher.combine("url(\(url?.path ?? ""),\(id ?? ""))")
     }
   }
@@ -220,7 +219,6 @@ public enum KeyboardAction: Codable, Hashable {
     case (.command, .command): return true
     case (.control, .control): return true
     case (.custom(let ls), .custom(let rs)): return ls == rs
-    case (.dictation, .dictation): return true
     case (.dismissKeyboard, .dismissKeyboard): return true
     case (.emoji(let ls), .emoji(let rs)): return ls.char == rs.char
     case (.emojiCategory(let ls), .emojiCategory(let rs)): return ls.rawValue == rs.rawValue
@@ -251,6 +249,7 @@ public enum KeyboardAction: Codable, Hashable {
     case (.cleanSpellingArea, .cleanSpellingArea): return true
     case (.delimiter, .delimiter): return true
     case (.shortCommand(let ls), .shortCommand(let rs)): return ls == rs
+    case (.quickText(let ls), .quickText(let rs)): return ls == rs
     default: return false
     }
   }
@@ -330,6 +329,7 @@ public extension KeyboardAction {
     case .systemImage: return true
     case .symbol: return true
     case .chineseNineGrid: return true
+    case .quickText: return true
     default: return false
     }
   }
@@ -414,7 +414,6 @@ public extension KeyboardAction {
     case .backspace: return true
     case .command: return true
     case .control: return true
-    case .dictation: return true
     case .dismissKeyboard: return true
     case .emojiCategory: return true
     case .escape: return true

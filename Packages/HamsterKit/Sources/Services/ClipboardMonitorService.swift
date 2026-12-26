@@ -59,13 +59,15 @@ public class ClipboardMonitorService {
   // MARK: - Monitor
 
   /// 检查剪贴板是否有新内容，有则记录（在键盘弹出时调用）
+  /// 剪贴板内容统一写入 GURU 存储，与输入记录一起管理
   public func checkAndRecord() {
-    guard isEnabled else { return }
     let current = UIPasteboard.general.changeCount
     guard current != lastChangeCount else { return }
     lastChangeCount = current
 
     let pasteboard = UIPasteboard.general
+    updateSourceAppMetadata(from: pasteboard)
+    guard isEnabled else { return }
 
     // 优先尝试图片
     if pasteboard.hasImages, let image = pasteboard.image {
@@ -78,8 +80,70 @@ public class ClipboardMonitorService {
           !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
     let text = SensitiveFilter.shared.filter(rawText)
     let type = ClipboardContentType.infer(from: text)
-    let entry = ClipboardEntry(timestamp: Date(), content: text, contentType: type)
-    writeQueue.async { [weak self] in self?.writeEntry(entry) }
+    // 统一存入 GURU 记录
+    let guruEntry = GURUEntry(
+      startTime: Date(),
+      text: text,
+      context: nil,
+      appContext: "剪贴板/\(type.rawValue)"
+    )
+    GURUDataService.shared.saveSession(guruEntry)
+  }
+
+  /// 仅刷新一次来源 App 元数据（不记录剪贴板内容）
+  public func refreshSourceAppMetadata() {
+    let pasteboard = UIPasteboard.general
+    updateSourceAppMetadata(from: pasteboard)
+  }
+
+  private func updateSourceAppMetadata(from pasteboard: UIPasteboard) {
+    let sourceNameKey = "clipboard_source_app_name"
+    let sourceBundleKey = "clipboard_source_app_bundle_id"
+
+    guard let (name, bundleID) = detectSourceApp(from: pasteboard) else {
+      defaults?.removeObject(forKey: sourceNameKey)
+      defaults?.removeObject(forKey: sourceBundleKey)
+      return
+    }
+
+    defaults?.set(name, forKey: sourceNameKey)
+    if let bundleID {
+      defaults?.set(bundleID, forKey: sourceBundleKey)
+    } else {
+      defaults?.removeObject(forKey: sourceBundleKey)
+    }
+  }
+
+  /// 从剪贴板 item 元数据中提取来源 app 标识（不同 iOS 版本键名不稳定，使用关键词匹配）
+  private func detectSourceApp(from pasteboard: UIPasteboard) -> (name: String, bundleID: String?)? {
+    for item in pasteboard.items {
+      for (rawKey, value) in item {
+        let key = rawKey.lowercased()
+        guard key.contains("source") || key.contains("origin") else { continue }
+        guard key.contains("app") || key.contains("bundle") || key.contains("application") else { continue }
+        if let candidate = normalizeSourceValue(value) {
+          if candidate.contains(".") {
+            return (name: candidate, bundleID: candidate)
+          }
+          return (name: candidate, bundleID: nil)
+        }
+      }
+    }
+    return nil
+  }
+
+  private func normalizeSourceValue(_ value: Any) -> String? {
+    if let str = value as? String {
+      let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty, trimmed.count <= 120 else { return nil }
+      return trimmed
+    }
+    if let data = value as? Data, let str = String(data: data, encoding: .utf8) {
+      let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty, trimmed.count <= 120 else { return nil }
+      return trimmed
+    }
+    return nil
   }
 
   private func recordImage(_ image: UIImage) {
@@ -91,13 +155,14 @@ public class ClipboardMonitorService {
             let data = image.jpegData(compressionQuality: 0.8)
       else { return }
       try? data.write(to: imgURL)
-      let entry = ClipboardEntry(
-        timestamp: Date(),
-        content: "",
-        contentType: .image,
-        imageFilename: filename
+      // 统一存入 GURU 记录
+      let guruEntry = GURUEntry(
+        startTime: Date(),
+        text: "[图片: \(filename)]",
+        context: nil,
+        appContext: "剪贴板/图片"
       )
-      self.writeEntry(entry)
+      GURUDataService.shared.saveSession(guruEntry)
     }
   }
 

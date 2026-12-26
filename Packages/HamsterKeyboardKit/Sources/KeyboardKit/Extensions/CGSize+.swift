@@ -72,6 +72,11 @@ public extension CGSize {
   static let iPhoneProMaxScreenPortrait = CGSize(width: 428, height: 926)
 
   /**
+   纵向 iPhone Air 屏幕尺寸。
+   */
+  static let iPhoneAirScreenPortrait = CGSize(width: 420, height: 912)
+
+  /**
    Whether or not the size is an iPhone ProMax screen size
    in landscape orientation.
 

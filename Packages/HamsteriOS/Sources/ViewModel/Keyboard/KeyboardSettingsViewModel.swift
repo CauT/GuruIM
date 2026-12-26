@@ -216,6 +216,16 @@ public class KeyboardSettingsViewModel: ObservableObject, Hashable, Identifiable
     }
   }
 
+  public var enableEnglishSuggestionsOnChineseKeyboard: Bool {
+    get {
+      HamsterAppDependencyContainer.shared.configuration.keyboard?.enableEnglishSuggestionsOnChineseKeyboard ?? false
+    }
+    set {
+      HamsterAppDependencyContainer.shared.configuration.keyboard?.enableEnglishSuggestionsOnChineseKeyboard = newValue
+      HamsterAppDependencyContainer.shared.applicationConfiguration.keyboard?.enableEnglishSuggestionsOnChineseKeyboard = newValue
+    }
+  }
+
   public var enableButtonUnderBorder: Bool {
     get {
       HamsterAppDependencyContainer.shared.configuration.keyboard?.enableButtonUnderBorder ?? true
@@ -318,7 +328,7 @@ public class KeyboardSettingsViewModel: ObservableObject, Hashable, Identifiable
 
   public var heightOfToolbar: Int {
     get {
-      HamsterAppDependencyContainer.shared.configuration.toolbar?.heightOfToolbar ?? 50
+      HamsterAppDependencyContainer.shared.configuration.toolbar?.heightOfToolbar ?? 56
     }
     set {
       HamsterAppDependencyContainer.shared.configuration.toolbar?.heightOfToolbar = newValue
@@ -358,11 +368,21 @@ public class KeyboardSettingsViewModel: ObservableObject, Hashable, Identifiable
 
   public var displayAppIconButton: Bool {
     get {
-      HamsterAppDependencyContainer.shared.configuration.toolbar?.displayAppIconButton ?? false
+      HamsterAppDependencyContainer.shared.configuration.toolbar?.displayAppIconButton ?? true
     }
     set {
       HamsterAppDependencyContainer.shared.configuration.toolbar?.displayAppIconButton = newValue
       HamsterAppDependencyContainer.shared.applicationConfiguration.toolbar?.displayAppIconButton = newValue
+    }
+  }
+
+  public var displaySourceAppButton: Bool {
+    get {
+      HamsterAppDependencyContainer.shared.configuration.toolbar?.displaySourceAppButton ?? true
+    }
+    set {
+      HamsterAppDependencyContainer.shared.configuration.toolbar?.displaySourceAppButton = newValue
+      HamsterAppDependencyContainer.shared.applicationConfiguration.toolbar?.displaySourceAppButton = newValue
     }
   }
 
@@ -933,44 +953,59 @@ public class KeyboardSettingsViewModel: ObservableObject, Hashable, Identifiable
   ]
 
   lazy var toolbarSettings: [SettingSectionModel] = [
-    .init(items: [
-      .init(
-        text: "启用候选工具栏",
-        toggleValue: { [unowned self] in enableToolbar },
-        toggleHandled: { [unowned self] in
-          enableToolbar = $0
-        }),
-      .init(
-        text: "显示应用图标",
-        toggleValue: { [unowned self] in displayAppIconButton },
-        toggleHandled: { [unowned self] in
-          displayAppIconButton = $0
-        }),
-      .init(
-        text: "显示键盘收起图标",
-        toggleValue: { [unowned self] in displayKeyboardDismissButton },
-        toggleHandled: { [unowned self] in
-          displayKeyboardDismissButton = $0
-        }),
-      .init(
-        text: "显示候选项序号",
-        toggleValue: { [unowned self] in displayIndexOfCandidateWord },
-        toggleHandled: { [unowned self] in
-          displayIndexOfCandidateWord = $0
-        }),
-      .init(
-        text: "显示候选 Comment",
-        toggleValue: { [unowned self] in displayCommentOfCandidateWord },
-        toggleHandled: { [unowned self] in
-          displayCommentOfCandidateWord = $0
-        }),
-      .init(
-        text: "划动分页模式",
-        toggleValue: { [unowned self] in swipePaging },
-        toggleHandled: { [unowned self] in
-          swipePaging = $0
-        })
-    ]),
+    .init(
+      footer: "默认关闭。开启后，中文26键/九宫格输入英文时会在候选栏显示英文联想；中文数字和符号键盘不启用。",
+      items: [
+        .init(
+          text: "启用候选工具栏",
+          type: .toggle,
+          toggleValue: { [unowned self] in enableToolbar },
+          toggleHandled: { [unowned self] in
+            enableToolbar = $0
+          }),
+        .init(
+          text: "键盘弹起时选择归属 App",
+          type: .toggle,
+          toggleValue: { [unowned self] in displaySourceAppButton },
+          toggleHandled: { [unowned self] in
+            displaySourceAppButton = $0
+          }),
+        .init(
+          text: "显示键盘收起图标",
+          type: .toggle,
+          toggleValue: { [unowned self] in displayKeyboardDismissButton },
+          toggleHandled: { [unowned self] in
+            displayKeyboardDismissButton = $0
+          }),
+        .init(
+          text: "显示候选项序号",
+          type: .toggle,
+          toggleValue: { [unowned self] in displayIndexOfCandidateWord },
+          toggleHandled: { [unowned self] in
+            displayIndexOfCandidateWord = $0
+          }),
+        .init(
+          text: "显示候选 Comment",
+          type: .toggle,
+          toggleValue: { [unowned self] in displayCommentOfCandidateWord },
+          toggleHandled: { [unowned self] in
+            displayCommentOfCandidateWord = $0
+          }),
+        .init(
+          text: "中文键盘英文联想",
+          type: .toggle,
+          toggleValue: { [unowned self] in enableEnglishSuggestionsOnChineseKeyboard },
+          toggleHandled: { [unowned self] in
+            enableEnglishSuggestionsOnChineseKeyboard = $0
+          }),
+        .init(
+          text: "划动分页模式",
+          type: .toggle,
+          toggleValue: { [unowned self] in swipePaging },
+          toggleHandled: { [unowned self] in
+            swipePaging = $0
+          })
+      ]),
 
     .init(items: [
       .init(
@@ -1379,13 +1414,15 @@ extension KeyboardSettingsViewModel {
   public enum KeyboardActionOption: CaseIterable, Comparable {
     case character
     case symbol
+    case quickText
     case shortCommand
     case keyboardType
 
     var option: String {
       switch self {
-      case .character: "字符"
+      case .character: "文本"
       case .symbol: "符号"
+      case .quickText: "快捷文本"
       case .shortCommand: "快捷指令"
       case .keyboardType: "切换键盘"
       }

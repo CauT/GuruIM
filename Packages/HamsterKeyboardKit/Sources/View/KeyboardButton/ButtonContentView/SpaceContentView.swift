@@ -151,6 +151,7 @@ class SpaceContentView: NibLessView {
         loadingAnimate()
       }
       .store(in: &subscriptions)
+
   }
 
   override func didMoveToWindow() {
@@ -176,4 +177,5 @@ class SpaceContentView: NibLessView {
       }
     }
   }
+
 }

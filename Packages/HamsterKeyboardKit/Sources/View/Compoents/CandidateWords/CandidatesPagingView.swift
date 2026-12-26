@@ -70,6 +70,10 @@ class CandidatesPagingCollectionView: UICollectionView {
     self.alwaysBounceHorizontal = false
     self.alwaysBounceVertical = false
 
+    let longPressGesture = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPressGesture(_:)))
+    longPressGesture.minimumPressDuration = 0.45
+    self.addGestureRecognizer(longPressGesture)
+
     combine()
   }
 
@@ -109,32 +113,25 @@ class CandidatesPagingCollectionView: UICollectionView {
   }
 
   func combine() {
-    rimeContext.$rimeContext
+    rimeContext.$suggestions
       .receive(on: DispatchQueue.main)
-      .sink { [weak self] context in
+      .sink { [weak self] candidates in
         guard let self = self else { return }
-        guard let context = context else { return }
-        guard let highlightedIndex = context.menu?.highlightedCandidateIndex else { return }
-        guard let pageCandidates = context.menu?.candidates else { return }
-        let labels = context.labels ?? [String]()
-        let selectKeys = (context.menu?.selectKeys ?? "").map { String($0) }
-        var candidates = [CandidateSuggestion]()
-        for (index, candidate) in pageCandidates.enumerated() {
-          let suggestion = CandidateSuggestion(
-            index: index,
-            label: indexLabel(index, labels: labels, selectKeys: selectKeys),
-            text: candidate.text,
-            title: candidate.text,
-            isAutocomplete: index == highlightedIndex,
-            subtitle: candidate.comment
-          )
-          candidates.append(suggestion)
-        }
-
         var snapshot = NSDiffableDataSourceSnapshot<Int, CandidateSuggestion>()
         snapshot.appendSections([0])
         snapshot.appendItems(candidates, toSection: 0)
         diffableDataSource.applySnapshotUsingReloadData(snapshot)
+      }
+      .store(in: &subscriptions)
+
+    keyboardContext.$candidatesViewState
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] state in
+        guard let self = self else { return }
+        guard self.candidatesViewState != state else { return }
+        self.candidatesViewState = state
+        self.collectionViewLayout.invalidateLayout()
+        self.contentOffset = .zero
       }
       .store(in: &subscriptions)
   }
@@ -156,6 +153,32 @@ class CandidatesPagingCollectionView: UICollectionView {
     snapshot.reloadSections([0])
     self.diffableDataSource.apply(snapshot, animatingDifferences: false)
   }
+
+  @objc func handleLongPressGesture(_ gesture: UILongPressGestureRecognizer) {
+    guard gesture.state == .began else { return }
+    let point = gesture.location(in: self)
+    guard let indexPath = indexPathForItem(at: point),
+          let candidate = diffableDataSource.itemIdentifier(for: indexPath),
+          let cell = cellForItem(at: indexPath)
+    else { return }
+    guard candidate.index != QuickTextStore.candidateIndex else { return }
+
+    CandidateDeletionConfirmationView.present(
+      from: self,
+      anchorRect: cell.frame,
+      candidate: candidate,
+      onLowerFrequency: { [weak self] in
+        guard let self = self else { return false }
+        self.actionHandler.handle(.press, on: .character(""))
+        return self.rimeContext.lowerCandidateFrequency(candidate)
+      },
+      onDelete: { [weak self] in
+        guard let self = self else { return false }
+        self.actionHandler.handle(.press, on: .character(""))
+        return self.rimeContext.deleteCandidate(candidate)
+      }
+    )
+  }
 }
 
 // MAKE: - UICollectionViewDelegate
@@ -173,12 +196,20 @@ extension CandidatesPagingCollectionView: UICollectionViewDelegate {
     // 用于触发反馈
     actionHandler.handle(.press, on: .character(""))
     self.rimeContext.selectCandidate(index: indexPath.item)
+    collapseCandidateBarIfNeeded()
   }
 
   public func collectionView(_ collectionView: UICollectionView, didHighlightItemAt indexPath: IndexPath) {
     if let cell = collectionView.cellForItem(at: indexPath) {
       cell.isHighlighted = true
     }
+  }
+}
+
+private extension CandidatesPagingCollectionView {
+  func collapseCandidateBarIfNeeded() {
+    guard keyboardContext.candidatesViewState != .collapse else { return }
+    keyboardContext.candidatesViewState = .collapse
   }
 }
 

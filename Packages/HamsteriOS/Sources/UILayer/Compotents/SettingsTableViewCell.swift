@@ -24,7 +24,6 @@ public class SettingTableViewCell: NibLessTableViewCell {
   }
 
   func updateWithSettingItem(_ item: SettingItemModel) {
-    guard setting != item else { return }
     self.setting = item
     setNeedsUpdateConfiguration()
   }
@@ -38,7 +37,7 @@ public class SettingTableViewCell: NibLessTableViewCell {
     if state.settingItemModel?.type == .navigation {
       config.secondaryText = state.settingItemModel?.navigationLinkLabel()
     } else {
-      config.secondaryText = state.settingItemModel?.secondaryText
+      config.secondaryText = state.settingItemModel?.textValue?() ?? state.settingItemModel?.secondaryText
     }
     config.secondaryTextProperties.font = UIFont.systemFont(ofSize: UIFont.labelFontSize)
     config.image = state.settingItemModel?.icon

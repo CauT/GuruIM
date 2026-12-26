@@ -7,6 +7,7 @@
 //
 
 import CoreGraphics
+import HamsterKit
 import UIKit
 
 /**
@@ -73,7 +74,9 @@ open class StandardKeyboardAppearance: KeyboardAppearance {
 
   /// 非标准键盘样式
   open var nonStandardKeyboardStyle: NonStandardKeyboardStyle {
-    let pressedBackgroundColor: UIColor = keyboardContext.hasDarkColorScheme ? hamsterUIColor.standardButtonBackground(for: keyboardContext) : .white
+    let pressedBackgroundColor: UIColor = keyboardContext.hasDarkColorScheme
+      ? hamsterUIColor.standardButtonBackground(for: keyboardContext)
+      : (HamsterConstants.isWhiteSelectedStateEnabled ? .white : hamsterUIColor.standardDarkButtonBackground(for: keyboardContext))
     let foregroundColor = hamsterUIColor.standardButtonForeground(for: keyboardContext)
 
     // 开启键盘配色
@@ -643,13 +646,21 @@ extension KeyboardAction {
   func buttonBackgroundColorForPressedState(for context: KeyboardContext) -> UIColor {
     // 数字九宫格分类符号按键颜色调整
     if isClassifySymbolicOfLight {
-      return context.hasDarkColorScheme ? HamsterUIColor.shared.standardButtonBackground(for: context) : .white
+      return context.hasDarkColorScheme
+        ? HamsterUIColor.shared.standardButtonBackground(for: context)
+        : (HamsterConstants.isWhiteSelectedStateEnabled ? .white : HamsterUIColor.shared.standardDarkButtonBackground(for: context))
     }
 
     if isSystemAction || isSymbolOfDarkAction || isCharacterOfDarkAction || isCleanSpellingArea {
-      return context.hasDarkColorScheme ? HamsterUIColor.shared.standardButtonBackground(for: context) : .white
+      return context.hasDarkColorScheme
+        ? HamsterUIColor.shared.standardButtonBackground(for: context)
+        : (HamsterConstants.isWhiteSelectedStateEnabled ? .white : HamsterUIColor.shared.standardDarkButtonBackground(for: context))
     }
-    if isPrimaryAction { return context.hasDarkColorScheme ? HamsterUIColor.shared.standardDarkButtonBackground(for: context) : .white }
+    if isPrimaryAction {
+      return context.hasDarkColorScheme
+        ? HamsterUIColor.shared.standardDarkButtonBackground(for: context)
+        : (HamsterConstants.isWhiteSelectedStateEnabled ? .white : UIColor.systemBlue)
+    }
     if isUppercasedShiftAction { return HamsterUIColor.shared.standardDarkButtonBackground(for: context) }
     return HamsterUIColor.shared.standardDarkButtonBackground(for: context)
   }

@@ -374,4 +374,8 @@ extension HamsterAppDependencyContainer: SubViewControllerFactory {
       }
     )
   }
+
+  func makeQuickTextViewController() -> QuickTextViewController {
+    return QuickTextViewController()
+  }
 }

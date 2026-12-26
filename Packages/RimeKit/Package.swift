@@ -16,6 +16,9 @@ let package = Package(
   ],
   targets: [
     .binaryTarget(
+      name: "librimeLua",
+      path: "../../Frameworks/librimeLua.xcframework"),
+    .binaryTarget(
       name: "librimeRIME",
       path: "../../Frameworks/librime.xcframework"),
     .binaryTarget(
@@ -47,8 +50,12 @@ let package = Package(
       path: "../../Frameworks/libyaml-cpp.xcframework"),
     .target(
       name: "RimeKitObjC",
-      dependencies: [],
+      dependencies: ["librimeLua"],
       path: "Sources/ObjC",
+      cxxSettings: [
+        .define("GLOG_USE_GLOG_EXPORT"),
+        .headerSearchPath("Vendor"),
+      ],
       linkerSettings: [
         .linkedLibrary("c++"),
       ]),
@@ -58,7 +65,8 @@ let package = Package(
         "RimeKitObjC",
         "HamsterKit",
       ],
-      path: "Sources/Swift"),
+      path: "Sources/Swift",
+      resources: [.copy("Resources/NativeDependencyNotices.txt")]),
     .testTarget(
       name: "RimeKitTests",
       dependencies: [
@@ -74,4 +82,5 @@ let package = Package(
         "libopenccRIME",
         "libyaml-cppRIME",
       ]),
-  ])
+  ],
+  cxxLanguageStandard: .cxx17)

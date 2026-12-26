@@ -23,7 +23,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, UISceneDelegate {
     }
 
     /// 外部导入 zip 文件
-    if let url = connectionOptions.urlContexts.first?.url {
+    if let urlContext = connectionOptions.urlContexts.first {
+      let url = urlContext.url
       if url.pathExtension.lowercased() == "zip" {
         Task {
           HamsterAppDependencyContainer.shared.mainViewModel.navigationToInputSchema()
@@ -39,7 +40,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, UISceneDelegate {
         HamsterAppDependencyContainer.shared.mainViewModel.navigation(subView)
       }
     }
-
     // 通过快捷方式打开
     if let shortItem = connectionOptions.shortcutItem,
        let shortItemType = ShortcutItemType(rawValue: shortItem.localizedTitle),
@@ -62,7 +62,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, UISceneDelegate {
     }
 
     /// 外部导入 zip 文件
-    if let url = URLContexts.first?.url {
+    if let urlContext = URLContexts.first {
+      let url = urlContext.url
       if url.pathExtension.lowercased() == "zip" {
         Task {
           HamsterAppDependencyContainer.shared.mainViewModel.navigationToInputSchema()
@@ -126,4 +127,5 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, UISceneDelegate {
     // Use this method to save data, release shared resources, and store enough scene-specific state information
     // to restore the scene back to its current state.
   }
+
 }

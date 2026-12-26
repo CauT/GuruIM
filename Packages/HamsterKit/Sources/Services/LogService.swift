@@ -1,99 +1,98 @@
 import Foundation
 
-public class LogService {
+public final class LogService {
   public static let shared = LogService()
+  private let enabledKey = "debug_log_enabled"
 
   public enum Level: String {
-    case info  = "INFO"
-    case warn  = "WARN"
+    case info = "INFO"
+    case warn = "WARN"
     case error = "ERROR"
   }
 
-  private let maxLines = 500
-  private let trimTarget = 400   // 超上限后保留的行数
   private let writeQueue = DispatchQueue(label: "com.desgemini.log", qos: .utility)
+  private let pendingWrites = DispatchSemaphore(value: 64)
+  private let defaults: UserDefaults?
+  private let store: DiagnosticLogStore?
+  private let generationLock = NSLock()
+  private var generation = 0
 
-  private var fileURL: URL? {
-    FileManager.default
+  private convenience init() {
+    let url = FileManager.default
       .containerURL(forSecurityApplicationGroupIdentifier: HamsterConstants.appGroupName)?
       .appendingPathComponent("debug_log.txt")
+    self.init(fileURL: url, defaults: UserDefaults(suiteName: HamsterConstants.appGroupName))
   }
 
-  // MARK: - Write
+  init(fileURL: URL?, defaults: UserDefaults?) {
+    self.defaults = defaults
+    store = fileURL.map(DiagnosticLogStore.init)
+    writeQueue.async { [store] in try? store?.prune() }
+  }
+
+  public var isEnabled: Bool {
+    get { defaults?.bool(forKey: enabledKey) ?? false }
+    set {
+      defaults?.set(newValue, forKey: enabledKey)
+      if !newValue { invalidatePendingWrites() }
+    }
+  }
 
   public func log(_ message: String, level: Level = .info, tag: String = "") {
-    let line = format(message, level: level, tag: tag)
-    writeQueue.async { [weak self] in
-      self?.appendLine(line)
+    guard isEnabled, pendingWrites.wait(timeout: .now()) == .success else { return }
+    let generation = currentGeneration()
+    let bounded = String(decoding: message.utf8.prefix(DiagnosticLogStore.maxMessageBytes), as: UTF8.self)
+    let boundedTag = String(tag.prefix(64))
+    writeQueue.async { [self] in
+      defer { pendingWrites.signal() }
+      guard isEnabled, generation == currentGeneration() else { return }
+      let prefix = boundedTag.isEmpty ? "" : "[\(boundedTag)] "
+      try? store?.append("[\(level.rawValue)] \(prefix)\(bounded)")
     }
   }
 
-  private func format(_ message: String, level: Level, tag: String) -> String {
-    let ts = Self.timestampFormatter.string(from: Date())
-    let tagPart = tag.isEmpty ? "" : "[\(tag)] "
-    return "[\(ts)] [\(level.rawValue)] \(tagPart)\(message)"
-  }
-
-  private func appendLine(_ line: String) {
-    guard let url = fileURL else { return }
-    let fm = FileManager.default
-
-    if !fm.fileExists(atPath: url.path) {
-      try? (line + "\n").write(to: url, atomically: false, encoding: .utf8)
-      return
-    }
-
-    // 先检查行数，超限时修剪
-    if let existing = try? String(contentsOf: url, encoding: .utf8) {
-      var lines = existing.components(separatedBy: "\n").filter { !$0.isEmpty }
-      if lines.count >= maxLines {
-        lines = Array(lines.suffix(trimTarget))
-        let trimmed = lines.joined(separator: "\n") + "\n" + line + "\n"
-        try? trimmed.write(to: url, atomically: true, encoding: .utf8)
-        return
-      }
-    }
-
-    // 普通追加
-    guard let handle = try? FileHandle(forWritingTo: url) else {
-      try? (line + "\n").write(to: url, atomically: false, encoding: .utf8)
-      return
-    }
-    handle.seekToEndOfFile()
-    handle.write(Data((line + "\n").utf8))
-    handle.closeFile()
-  }
-
-  // MARK: - Read
-
-  /// 返回日志行（新→旧）
   public func entries() -> [String] {
-    guard let url = fileURL,
-          let content = try? String(contentsOf: url, encoding: .utf8) else { return [] }
-    return content.components(separatedBy: "\n")
-      .filter { !$0.isEmpty }
-      .reversed()
+    writeQueue.sync { store?.entries() ?? [] }
   }
 
   public func exportText() -> String {
     entries().reversed().joined(separator: "\n")
   }
 
-  // MARK: - Clear
-
-  public func clear() {
-    writeQueue.async { [weak self] in
-      guard let url = self?.fileURL else { return }
-      try? "".write(to: url, atomically: true, encoding: .utf8)
+  public func clear(completion: (() -> Void)? = nil) {
+    invalidatePendingWrites()
+    writeQueue.async { [self] in
+      try? store?.clear()
+      if let completion { DispatchQueue.main.async(execute: completion) }
     }
   }
 
-  // MARK: - Helpers
+  /// Called once at RIME setup, never per key. The host cannot access the
+  /// keyboard extension's old private tmp directory.
+  public func cleanLegacyRimeLogs() {
+    let directory = FileManager.default.temporaryDirectory
+    let marker = directory.appendingPathComponent(".guru-rime-log-cleanup-v1")
+    DispatchQueue.global(qos: .utility).async {
+      guard !FileManager.default.fileExists(atPath: marker.path) else { return }
+      do {
+        try LegacyRimeLogCleanup.removeLogs(in: directory)
+        try Data().write(to: marker, options: .atomic)
+      } catch {
+        // A partial cleanup is retried when the next process starts.
+        self.log("Legacy RIME log cleanup failed: \(error.localizedDescription)", level: .warn, tag: "Storage")
+      }
+    }
+  }
 
-  private static let timestampFormatter: DateFormatter = {
-    let f = DateFormatter()
-    f.dateFormat = "MM-dd HH:mm:ss"
-    return f
-  }()
+  private func currentGeneration() -> Int {
+    generationLock.lock()
+    defer { generationLock.unlock() }
+    return generation
+  }
+
+  private func invalidatePendingWrites() {
+    generationLock.lock()
+    generation &+= 1
+    generationLock.unlock()
+  }
 }
-

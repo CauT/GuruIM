@@ -35,7 +35,9 @@ extension HamsterConfiguration {
       displayChineseEnglishSwitchButton: true,
       chineseEnglishSwitchButtonIsOnLeftOfSpaceButton: true,
       enableNineGridOfNumericKeyboard: true,
-      enterDirectlyOnScreenByNineGridOfNumericKeyboard: true,
+      numberKeyProcessByRimeOnNineGridOfNumericKeyboard: false,
+      leftSymbolProcessByRimeOnNineGridOfNumericKeyboard: false,
+      rightSymbolProcessByRimeOnNineGridOfNumericKeyboard: false,
       symbolsOfGridOfNumericKeyboard: ["+", "-", "*", "/"],
       lockShiftState: true,
       enableEmbeddedInputMode: true,
@@ -85,8 +87,10 @@ general:
 toolbar:
   # 是否开启工具栏
   enableToolbar: true
-  # 显示键盘 icon 按钮
-  displayAppIconButton: false
+  # 键盘弹起时选择归属 App
+  displaySourceAppButton: true
+  # 兼容旧版本键盘 icon 按钮配置
+  displayAppIconButton: true
   # 显示键盘 dissmiss 按钮
   displayKeyboardDismissButton: false
   # 工具栏总高度
@@ -149,8 +153,12 @@ keyboard:
   chineseEnglishSwitchButtonIsOnLeftOfSpaceButton: false
   # 启用数字九宫格键盘
   enableNineGridOfNumericKeyboard: true
-  # (数字九宫格键盘)符号是否直接上屏
-  enterDirectlyOnScreenByNineGridOfNumericKeyboard: true
+  # 数字九宫格键盘：数字键是否由 RIME 处理
+  numberKeyProcessByRimeOnNineGridOfNumericKeyboard: false
+  # 数字九宫格键盘：左侧符号列表符号是否由 RIME 处理
+  leftSymbolProcessByRimeOnNineGridOfNumericKeyboard: false
+  # 数字九宫格键盘：键盘右侧符号是否由 RIME 处理
+  rightSymbolProcessByRimeOnNineGridOfNumericKeyboard: false
   symbolsOfGridOfNumericKeyboard:
     - +
     - "-"

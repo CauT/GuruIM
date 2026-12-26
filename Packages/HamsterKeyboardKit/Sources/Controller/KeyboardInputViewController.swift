@@ -8,8 +8,69 @@
 
 import Combine
 import HamsterKit
+import ObjectiveC.runtime
 import OSLog
 import UIKit
+
+enum EnglishSuggestionPolicy {
+  static let completionCandidateIndex = -3
+  static let codeSnippetCandidateIndex = -4
+  static let maximumCompletionCandidateCount = 1
+  static let completionCandidateInsertionIndex = 2
+
+  private static let asciiEnglishCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'")
+
+  static func isEnabled(for keyboardType: KeyboardType, allowChineseKeyboard: Bool = false) -> Bool {
+    if keyboardType.isAlphabetic { return true }
+    guard allowChineseKeyboard else { return false }
+    return keyboardType.isChinesePrimaryKeyboard || keyboardType.isChineseNineGrid
+  }
+
+  static func isGeneratedEnglishSuggestion(_ suggestion: CandidateSuggestion) -> Bool {
+    suggestion.index == completionCandidateIndex || suggestion.index == codeSnippetCandidateIndex
+  }
+
+  static func insertCompletionCandidates(
+    _ completionCandidates: [CandidateSuggestion],
+    into baseCandidates: [CandidateSuggestion]
+  ) -> [CandidateSuggestion] {
+    guard
+      var completion = completionCandidates.first,
+      baseCandidates.count >= completionCandidateInsertionIndex
+    else { return baseCandidates }
+
+    var result = baseCandidates
+    let insertionIndex = completionCandidateInsertionIndex
+    completion.label = "\(insertionIndex + 1)"
+    completion.isAutocomplete = result.isEmpty
+    result.insert(completion, at: insertionIndex)
+    return result
+  }
+
+  static func removingEnglishCandidates(
+    from candidates: [CandidateSuggestion],
+    matching typedWord: String
+  ) -> [CandidateSuggestion] {
+    candidates.filter { !isEnglishCandidate($0, matching: typedWord) }
+  }
+
+  static func isEnglishCandidate(_ suggestion: CandidateSuggestion, matching typedWord: String) -> Bool {
+    guard
+      let typed = normalizedEnglishToken(typedWord),
+      let candidate = normalizedEnglishToken(suggestion.text)
+    else { return false }
+    return candidate == typed || candidate.hasPrefix(typed)
+  }
+
+  private static func normalizedEnglishToken(_ text: String) -> String? {
+    let normalized = text
+      .replacingOccurrences(of: "’", with: "'")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !normalized.isEmpty else { return nil }
+    guard normalized.unicodeScalars.allSatisfy({ asciiEnglishCharacters.contains($0) }) else { return nil }
+    return normalized.lowercased()
+  }
+}
 
 /**
  This class extends `UIInputViewController` with KeyboardKit
@@ -33,12 +94,20 @@ import UIKit
 
  您可能会注意到，KeyboardKit 自己的视图使用初始化器参数而非环境对象。这是有意为之，以便更好地传达每个视图的依赖关系。
  */
-open class KeyboardInputViewController: UIInputViewController, KeyboardController {
+open class KeyboardInputViewController: UIInputViewController, KeyboardController, UIInputViewAudioFeedback {
   // MARK: - Clipboard Polling
+
+  open var enableInputClicksWhenVisible: Bool { true }
 
   /// 键盘显示期间的剪贴板轮询 timer，每 2 秒检查一次 changeCount
   /// 只轮询 changeCount（整数），不读取内容，不触发隐私 banner；内容仅在 changeCount 变化时读取一次
   private var clipboardTimer: Timer?
+  private var clipboardStartupWorkItem: DispatchWorkItem?
+  private var keyboardRootView: KeyboardRootView?
+  private var keyboardRootConstraints = [NSLayoutConstraint]()
+  private var didConfigureRIMEHandlers = false
+  private var isRIMEStartupScheduled = false
+  private var isKeyboardViewVisible = false
 
   // MARK: - View Controller Lifecycle ViewController 生命周期
 
@@ -53,29 +122,15 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
 
   override open func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
-    setupRIME()
+    isKeyboardViewVisible = true
+    resetTransientKeyboardPresentationState()
     viewWillSetupKeyboard()
     viewWillSyncWithContext()
+    setupRIME()
     // GURU: 每次键盘弹出开启新 session（隐私模式下跳过）
     if GURUPrivacyService.shared.isCollectionEnabled {
       guruBeginSession()
-      ClipboardMonitorService.shared.checkAndRecord()
-      // 键盘显示期间持续轮询剪贴板，捕获键盘可见时的复制操作
-      clipboardTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { _ in
-        guard GURUPrivacyService.shared.isCollectionEnabled else { return }
-        ClipboardMonitorService.shared.checkAndRecord()
-      }
-      clipboardTimer?.tolerance = 0.5
-
-      // 每日洞察：满足间隔条件时后台触发 AI 分析
-      Task.detached(priority: .background) {
-        await AutoInsightService.shared.runIfNeeded()
-      }
-
-      // 智能调频：满足间隔条件时后台触发 AI 分析
-      Task.detached(priority: .background) {
-        await SmartFreqService.shared.runIfNeeded()
-      }
+      scheduleDeferredStartupCollectionWork()
     }
 
     // fix: 屏幕边缘按键触摸延迟
@@ -86,19 +141,22 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
     view.window?.gestureRecognizers?.forEach {
       $0.delaysTouchesBegan = false
     }
-  }
 
-  override open func viewDidAppear(_ animated: Bool) {
-    super.viewDidAppear(animated)
-//    viewWillHandleDictationResult()
   }
 
   override open func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
+    isKeyboardViewVisible = false
+    clipboardStartupWorkItem?.cancel()
+    clipboardStartupWorkItem = nil
     clipboardTimer?.invalidate()
     clipboardTimer = nil
+    textContextSyncWorkItem?.cancel()
+    textContextSyncWorkItem = nil
+    resetTransientKeyboardPresentationState()
     // GURU: 键盘收起时保存本次 session
     guruFinalizeSession()
+    shutdownRIME()
   }
 
   override open func viewDidLayoutSubviews() {
@@ -134,6 +192,15 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
    */
 
   open func viewWillSetupKeyboard() {
+    if let keyboardRootView {
+      if keyboardRootView.superview !== view {
+        view.addSubview(keyboardRootView)
+        NSLayoutConstraint.activate(keyboardRootConstraints)
+      }
+      keyboardRootView.restoreCollapsedCandidateLayoutIfNeeded()
+      return
+    }
+
     let keyboardRootView = KeyboardRootView(
       keyboardLayoutProvider: keyboardLayoutProvider,
       appearance: keyboardAppearance,
@@ -146,12 +213,16 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
     // 设置键盘的View
     keyboardRootView.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(keyboardRootView)
-    NSLayoutConstraint.activate([
+    let constraints = [
       keyboardRootView.topAnchor.constraint(equalTo: view.topAnchor),
       keyboardRootView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
       keyboardRootView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       keyboardRootView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-    ])
+    ]
+    NSLayoutConstraint.activate(constraints)
+    self.keyboardRootView = keyboardRootView
+    self.keyboardRootConstraints = constraints
+    keyboardRootView.restoreCollapsedCandidateLayoutIfNeeded()
   }
 
   deinit {
@@ -256,18 +327,6 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
     input: InputCalloutContext(
       isEnabled: UIDevice.current.userInterfaceIdiom == .phone)
   )
-
-  /**
-   The default, observable dictation context.
-
-   默认的, 可观测听写上下文。
-
-   This is used as global dictation state and will be used
-   to communicate between an app and its keyboard.
-
-   这是全局听写状态，将用于应用程序与其键盘之间的通信。
-   */
-  // public lazy var dictationContext = DictationContext()
 
   /**
    The default, observable keyboard context.
@@ -476,6 +535,7 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
     if let keyboardType = textDocumentProxy.keyboardType, keyboardType.isNumberType {
       keyboardContext.setKeyboardType(.numericNineGrid)
     }
+    applyAutomaticLanguageSwitchIfNeeded()
 
     if keyboardContext.textDocumentProxy === textDocumentProxy { return }
     keyboardContext.textDocumentProxy = textDocumentProxy
@@ -491,9 +551,114 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
 //    tryChangeToPreferredKeyboardTypeAfterTextDidChange()
 
     // fix: 输出栏点击右侧x形按钮后, 输入法候选栏内容没有跟随输入栏一同清空
-    if !self.textDocumentProxy.hasText {
+    // 注意：有联想候选时不 reset，避免上屏后 setMarkedText("") 引发的时序问题清掉候选词
+    if !self.textDocumentProxy.hasText && self.rimeContext.suggestions.isEmpty {
       self.rimeContext.reset()
     }
+  }
+
+  // MARK: - English Autocomplete
+
+  /// 英文模式下利用 UITextChecker 生成系统词库候选，更新 rimeContext.suggestions
+  @MainActor
+  private func updateEnglishSuggestions() {
+    guard EnglishSuggestionPolicy.isEnabled(
+      for: keyboardContext.keyboardType,
+      allowChineseKeyboard: keyboardContext.enableEnglishSuggestionsOnChineseKeyboard
+    ) else {
+      clearEnglishSuggestions()
+      return
+    }
+
+    // 取光标前最后一个单词（空格/换行分隔）
+    let before = textDocumentProxy.documentContextBeforeInput ?? ""
+    let word = before.components(separatedBy: .whitespacesAndNewlines).last ?? ""
+    let quickTextCandidates = quickTextSuggestions(for: word)
+    let isEnglishWord = word.allSatisfy({ $0.isLetter || $0 == "'" })
+    guard !word.isEmpty, isEnglishWord || !quickTextCandidates.isEmpty else {
+      // 不是字母组合时清空英文候选
+      clearEnglishSuggestions()
+      return
+    }
+
+    var existingBaseCandidates = rimeContext.suggestions.filter {
+      !EnglishSuggestionPolicy.isGeneratedEnglishSuggestion($0) &&
+        $0.index != QuickTextStore.candidateIndex
+    }
+    if isEnglishWord {
+      existingBaseCandidates = EnglishSuggestionPolicy.removingEnglishCandidates(
+        from: existingBaseCandidates,
+        matching: word
+      )
+    }
+    let existingTexts = Set(existingBaseCandidates.map(\.text))
+    var candidatePool: [CandidateSuggestion] = quickTextCandidates.filter {
+      !existingTexts.contains($0.text)
+    } + existingBaseCandidates
+    var completionCandidates = [CandidateSuggestion]()
+    if isEnglishWord {
+      let checker = UITextChecker()
+      let nsWord = word as NSString
+      let range = NSRange(location: 0, length: nsWord.length)
+      var completions = checker.completions(forPartialWordRange: range, in: word, language: "en_US") ?? []
+      completions = EnglishWordFrequencyStore.shared.reorder(candidates: completions, typedWord: word)
+
+      completionCandidates = completions.prefix(EnglishSuggestionPolicy.maximumCompletionCandidateCount).enumerated().map { i, completion in
+        CandidateSuggestion(
+          index: EnglishSuggestionPolicy.completionCandidateIndex,
+          label: "\(i + 1)",
+          text: completion,
+          title: completion,
+          isAutocomplete: false,
+          subtitle: nil
+        )
+      }
+    }
+
+    // 代码场景下提供轻量片段候选
+    if isLikelyCodeInputContext(), let snippet = codeSnippet(for: word) {
+      candidatePool.insert(
+        CandidateSuggestion(
+          index: EnglishSuggestionPolicy.codeSnippetCandidateIndex,
+          label: "S",
+          text: snippet,
+          title: snippet.replacingOccurrences(of: "\n", with: "↩︎"),
+          isAutocomplete: candidatePool.isEmpty,
+          subtitle: "Snippet"
+        ),
+        at: 0
+      )
+    }
+    // 记录当前单词长度，选中候选时用于删除已输入的部分词
+    rimeContext.calcExpressionLength = word.count
+    rimeContext.suggestions = EnglishSuggestionPolicy.insertCompletionCandidates(
+      completionCandidates,
+      into: candidatePool
+    )
+  }
+
+  private func clearEnglishSuggestions() {
+    guard rimeContext.suggestions.contains(where: EnglishSuggestionPolicy.isGeneratedEnglishSuggestion) else { return }
+    rimeContext.suggestions.removeAll(where: EnglishSuggestionPolicy.isGeneratedEnglishSuggestion)
+  }
+
+  private func quickTextSuggestions(for word: String) -> [CandidateSuggestion] {
+    QuickTextStore.shared.candidateEntries(matching: word)
+      .enumerated()
+      .map { offset, entry in
+        CandidateSuggestion(
+          index: QuickTextStore.candidateIndex,
+          label: "快",
+          text: entry.content,
+          title: entry.title.isEmpty ? "快捷文本 \(offset + 1)" : entry.title,
+          isAutocomplete: offset == 0,
+          subtitle: entry.trigger,
+          additionalInfo: [
+            "quickTextId": entry.id,
+            "pendingDeleteCount": word.count,
+          ]
+        )
+      }
   }
 
   // MARK: - Implementations KeyboardController
@@ -518,6 +683,13 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
         textDocumentProxy.deleteBackward(range: keyboardBehavior.backspaceRange)
         // GURU: 删除 1 个字符
         guruDeleteLastChar()
+      }
+      // 英文模式下删除后同步更新候选
+      if EnglishSuggestionPolicy.isEnabled(
+        for: keyboardContext.keyboardType,
+        allowChineseKeyboard: keyboardContext.enableEnglishSuggestionsOnChineseKeyboard
+      ) {
+        updateEnglishSuggestions()
       }
       return
     }
@@ -558,26 +730,38 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
         if keyboardContext.swipePaging {
           if let firstCandidate = self.rimeContext.suggestions.first {
             self.textDocumentProxy.insertText(firstCandidate.text)
+            self.guruAppendText(firstCandidate.text)
           }
         } else {
           if let commit = self.rimeContext.rimeContext?.commitTextPreview {
             self.textDocumentProxy.insertText(commit)
+            self.guruAppendText(commit)
           }
         }
         self.rimeContext.reset()
         self.insertTextPatch(symbol.char)
+        // 顶字上屏后检查计算器
+        self.rimeContext.checkCalculator()
       }
       return
     }
 
     self.insertTextPatch(symbol.char)
+    // 非组字状态下输入符号后检查计算器
+    rimeContext.checkCalculator()
   }
 
   open func insertText(_ text: String) {
-    if keyboardContext.keyboardType.isAlphabetic {
+    if EnglishSuggestionPolicy.isEnabled(
+      for: keyboardContext.keyboardType,
+      allowChineseKeyboard: keyboardContext.enableEnglishSuggestionsOnChineseKeyboard
+    ) {
       textDocumentProxy.insertText(text)
       // GURU: 记录直接输入的文本（英文字符、空格等）
       guruAppendText(text)
+      learnEnglishWordIfNeeded(afterInserting: text)
+      // 英文模式：插入字符后更新系统词库候选
+      updateEnglishSuggestions()
       return
     }
 
@@ -592,8 +776,25 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
     if !handled {
       Logger.statistics.error("try handle input text: \(text), handle false")
       insertTextPatch(text)
+      // RIME 未处理的输入也检查计算器
+      rimeContext.checkCalculator()
       return
     }
+  }
+
+  open func insertQuickText(id: String) {
+    guard QuickTextStore.shared.isEnabled,
+          let entry = QuickTextStore.shared.entry(id: id),
+          entry.isEnabled,
+          entry.allowDirectInsert,
+          !entry.content.isEmpty else { return }
+
+    if !rimeContext.userInputKey.isEmpty {
+      rimeContext.reset()
+    }
+
+    textDocumentProxy.insertText(entry.content)
+    guruAppendText(entry.content)
   }
 
   open func selectNextKeyboard() {
@@ -628,12 +829,92 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
   }
 
   open func openUrl(_ url: URL?) {
-    let selector = sel_registerName("openURL:")
+    guard let url else { return }
+
+    if let extensionContext {
+      extensionContext.open(url) { [weak self] success in
+        if !success {
+          Logger.statistics.error("openUrl failed via extensionContext: \(url.absoluteString)")
+        }
+        // Keep fallback behavior for compatibility with older paths.
+        guard !success else { return }
+        self?.openUrlViaApplicationFallback(url)
+      }
+      return
+    }
+
+    openUrlViaApplicationFallback(url)
+  }
+
+  private func openUrlViaApplicationFallback(_ url: URL) {
+    if openUrlViaSharedApplicationModern(url) {
+      return
+    }
+    openUrlViaResponderChain(url)
+  }
+
+  private func openUrlViaResponderChain(_ url: URL) {
     var responder = self as UIResponder?
-    while let r = responder, !r.responds(to: selector) {
+    while let r = responder {
+      if openUrlWithLegacyApplicationObject(r, url: url, source: "responder 链") {
+        return
+      }
       responder = r.next
     }
-    _ = responder?.perform(selector, with: url)
+
+    guard let application = sharedUIApplicationObject() else { return }
+
+    _ = openUrlWithLegacyApplicationObject(application, url: url, source: "sharedApplication")
+  }
+
+  private func sharedUIApplicationObject() -> NSObject? {
+    guard let uiApplication = NSClassFromString("UIApplication") as? NSObject.Type else { return nil }
+    let sharedSelector = sel_registerName("sharedApplication")
+    guard uiApplication.responds(to: sharedSelector),
+          let unmanaged = uiApplication.perform(sharedSelector),
+          let application = unmanaged.takeUnretainedValue() as? NSObject else { return nil }
+    guard application.isKind(of: uiApplication) else {
+      LogService.shared.log("跳过 sharedApplication 唤起：对象类型异常 \(String(describing: type(of: application)))", level: .warn, tag: "KeyboardURL")
+      return nil
+    }
+    return application
+  }
+
+  private func openUrlViaSharedApplicationModern(_ url: URL) -> Bool {
+    guard let application = sharedUIApplicationObject() else { return false }
+    let openSelector = sel_registerName("openURL:options:completionHandler:")
+    guard application.responds(to: openSelector),
+          let method = application.method(for: openSelector) else {
+      LogService.shared.log("sharedApplication 不支持 UIApplication.openURL:options:completionHandler:", level: .warn, tag: "KeyboardURL")
+      return false
+    }
+
+    typealias ModernOpenURL = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, AnyObject?) -> Void
+    let open = unsafeBitCast(method, to: ModernOpenURL.self)
+    open(application, openSelector, url as NSURL, NSDictionary(), nil)
+    LogService.shared.log("sharedApplication 已发起 UIApplication.openURL:options:completionHandler: url=\(url.absoluteString)", level: .warn, tag: "KeyboardURL")
+    return true
+  }
+
+  private func openUrlWithLegacyApplicationObject(_ application: NSObject, url: URL, source: String) -> Bool {
+    let openURLSelector = sel_registerName("openURL:")
+    if application.responds(to: openURLSelector), let method = application.method(for: openURLSelector) {
+      typealias LegacyOpenURL = @convention(c) (AnyObject, Selector, NSURL) -> Bool
+      let open = unsafeBitCast(method, to: LegacyOpenURL.self)
+      let accepted = open(application, openURLSelector, url as NSURL)
+      LogService.shared.log("\(source) UIApplication.openURL: accepted=\(accepted) url=\(url.absoluteString)", level: accepted ? .info : .error, tag: "KeyboardURL")
+      return accepted
+    }
+
+    let privateOpenURLSelector = sel_registerName("_openURL:")
+    if application.responds(to: privateOpenURLSelector), let method = application.method(for: privateOpenURLSelector) {
+      typealias PrivateOpenURL = @convention(c) (AnyObject, Selector, NSURL) -> Bool
+      let open = unsafeBitCast(method, to: PrivateOpenURL.self)
+      let accepted = open(application, privateOpenURLSelector, url as NSURL)
+      LogService.shared.log("\(source) UIApplication._openURL: accepted=\(accepted) url=\(url.absoluteString)", level: accepted ? .warn : .error, tag: "KeyboardURL")
+      return accepted
+    }
+    return false
   }
 
   open func resetInputEngine() {
@@ -665,7 +946,14 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
    在更改文本时执行此操作，以确保 ``keyboardTextContext`` 与当前文本文档上下文内容同步。
    */
   open func performTextContextSync() {
-    keyboardTextContext.sync(with: self)
+    textContextSyncWorkItem?.cancel()
+    let workItem = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      self.keyboardTextContext.sync(with: self)
+      self.textContextSyncWorkItem = nil
+    }
+    textContextSyncWorkItem = workItem
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: workItem)
   }
 
   // MARK: - Autocomplete
@@ -755,57 +1043,17 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
     autocompleteContext.reset()
   }
 
-  // MARK: - Dictation 听写
-
-  /**
-   The configuration to use when performing dictation from
-   the keyboard extension.
-
-   使用键盘扩展功能进行听写时要使用的配置。
-
-   By default, this uses the `appGroupId` and `appDeepLink`
-   properties from ``dictationContext``, so make sure that
-   you call ``DictationContext/setup(with:)`` before using
-   the dictation features in your keyboard extension.
-
-   默认情况下，它会使用 ``dictationContext`` 中的 `appGroupId` 和 `appDeepLink` 属性，
-   因此请确保在键盘扩展中使用听写功能前调用 ``DictationContext/setup(with:)` 。
-   */
-//  public var dictationConfig: KeyboardDictationConfiguration {
-//    .init(
-//      appGroupId: dictationContext.appGroupId ?? "",
-//      appDeepLink: dictationContext.appDeepLink ?? ""
-//    )
-//  }
-
-  /**
-   Perform a keyboard-initiated dictation operation.
-
-   执行键盘启动的听写操作。
-
-   > Important: ``DictationContext/appDeepLink`` must have
-   been set before this is called. The link must open your
-   app and start dictation. See the docs for more info.
-
-   > 重要：必须在调用此链接之前设置``DictationContext/appDeepLink``。
-   > 链接必须打开主应用程序并开始听写。更多信息请参阅文档。
-   */
-//  public func performDictation() {
-//    Task {
-//      do {
-//        try await dictationService.startDictationFromKeyboard(with: dictationConfig)
-//      } catch {
-//        await MainActor.run {
-//          dictationContext.lastError = error
-//        }
-//      }
-//    }
-//  }
 }
 
 // MARK: - Private Functions
 
 private extension KeyboardInputViewController {
+  func resetTransientKeyboardPresentationState() {
+    if keyboardContext.candidatesViewState != .collapse {
+      keyboardContext.candidatesViewState = .collapse
+    }
+  }
+
   /// 刷新属性
   func refreshProperties() {
     refreshLayoutProvider()
@@ -825,6 +1073,43 @@ private extension KeyboardInputViewController {
     keyboardLayoutProvider.register(
       inputSetProvider: inputSetProvider
     )
+  }
+
+  func scheduleDeferredStartupCollectionWork() {
+    guard HamsterConstants.isKeyboardStartupCollectionWorkEnabled else { return }
+    clipboardStartupWorkItem?.cancel()
+    let workItem = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      guard GURUPrivacyService.shared.isCollectionEnabled else { return }
+
+      // Pasteboard item scanning can block the keyboard extension. Keep it off
+      // the first-render path so taps and haptics are responsive immediately.
+      ClipboardMonitorService.shared.refreshSourceAppMetadata()
+      ClipboardMonitorService.shared.checkAndRecord()
+      self.guruRefreshClipboardSourcePrompt()
+      self.startClipboardPollingIfNeeded()
+
+      Task.detached(priority: .background) {
+        await AutoInsightService.shared.runIfNeeded()
+      }
+
+      Task.detached(priority: .background) {
+        await SmartFreqService.shared.runIfNeeded()
+      }
+    }
+    clipboardStartupWorkItem = workItem
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: workItem)
+  }
+
+  func startClipboardPollingIfNeeded() {
+    guard clipboardTimer == nil else { return }
+    clipboardTimer = Timer.scheduledTimer(withTimeInterval: 4.0, repeats: true) { [weak self] _ in
+      guard let self else { return }
+      guard GURUPrivacyService.shared.isCollectionEnabled else { return }
+      ClipboardMonitorService.shared.checkAndRecord()
+      self.guruRefreshClipboardSourcePrompt()
+    }
+    clipboardTimer?.tolerance = 1.0
   }
 
   /**
@@ -871,8 +1156,23 @@ private extension KeyboardInputViewController {
    RIME 引擎设置
    */
   func setupRIME() {
+    if !didConfigureRIMEHandlers {
+      didConfigureRIMEHandlers = true
+      // 注入光标前文本获取器，供计算器功能使用
+      rimeContext.documentContextBeforeInput = { [weak self] in
+        self?.textDocumentProxy.documentContextBeforeInput
+      }
+      rimeContext.candidateSelectionHandler = { [weak self] event in
+        self?.handleCandidateSelectionEvent(event)
+      }
+    }
+
+    guard !isRIMEStartupScheduled else { return }
+    isRIMEStartupScheduled = true
+
     // 异步 RIME 引擎启动
-    Task.detached { [unowned self] in
+    Task.detached { [weak self] in
+      guard let self else { return }
 //      if await rimeContext.isRunning {
 //        Logger.statistics.debug("shutdown rime engine")
 //        // 这里关闭引擎是为了使 RIME 内存中的自造词落盘。
@@ -894,7 +1194,15 @@ private extension KeyboardInputViewController {
 //        }
 //      }
 
-      guard await !rimeContext.isRunning else { return }
+      guard await !rimeContext.isRunning else {
+        await MainActor.run { self.isRIMEStartupScheduled = false }
+        return
+      }
+
+      guard await MainActor.run(body: { self.isKeyboardViewVisible }) else {
+        await MainActor.run { self.isRIMEStartupScheduled = false }
+        return
+      }
 
       if let maximumNumberOfCandidateWords = await keyboardContext.hamsterConfiguration?.rime?.maximumNumberOfCandidateWords {
         await rimeContext.setMaximumNumberOfCandidateWords(maximumNumberOfCandidateWords)
@@ -906,12 +1214,24 @@ private extension KeyboardInputViewController {
 
       await rimeContext.start(hasFullAccess: true)
 
+      guard await MainActor.run(body: { self.isKeyboardViewVisible }) else {
+        await rimeContext.shutdown()
+        await MainActor.run { self.isRIMEStartupScheduled = false }
+        return
+      }
+
       let simplifiedModeKey = await keyboardContext.hamsterConfiguration?.rime?.keyValueOfSwitchSimplifiedAndTraditional ?? ""
       await rimeContext.syncTraditionalSimplifiedChineseMode(simplifiedModeKey: simplifiedModeKey)
+
+      if await MainActor.run(body: { !self.isKeyboardViewVisible }) {
+        await rimeContext.shutdown()
+      }
+      await MainActor.run { self.isRIMEStartupScheduled = false }
     }
   }
 
   func shutdownRIME() {
+    guard rimeContext.isRunning else { return }
     /// 停止引擎，触发自造词等数据落盘
     rimeContext.shutdown()
 
@@ -925,10 +1245,20 @@ private extension KeyboardInputViewController {
       .receive(on: DispatchQueue.main)
       .sink { [weak self] inputText in
         guard let self = self else { return }
+        self.typoTrackInputChange(inputText)
 
         // 获取与清空在一起，防止重复上屏
         var commitText = self.rimeContext.commitText
         self.rimeContext.resetCommitText()
+
+        // 特殊候选（计算器/英文补全）选中后，需要先删除上文中的原输入
+        let pendingDeleteCount = self.rimeContext.pendingCommitDeleteCount
+        self.rimeContext.pendingCommitDeleteCount = 0
+        if !commitText.isEmpty, pendingDeleteCount > 0 {
+          for _ in 0 ..< pendingDeleteCount {
+            self.textDocumentProxy.deleteBackward()
+          }
+        }
 
         // 写入上屏文字
         if !commitText.isEmpty {
@@ -1000,6 +1330,57 @@ private extension KeyboardInputViewController {
     setKeyboardType(context.preferredKeyboardType)
   }
 
+  func applyAutomaticLanguageSwitchIfNeeded() {
+    guard rimeContext.userInputKey.isEmpty else { return }
+    guard let keyboardType = textDocumentProxy.keyboardType else { return }
+
+    let shouldUseAlphabetic = keyboardType == .emailAddress || keyboardType == .URL || keyboardType == .webSearch
+    if shouldUseAlphabetic {
+      if !keyboardContext.keyboardType.isAlphabetic {
+        keyboardContext.setKeyboardType(.alphabetic(.lowercased))
+        didAutoSwitchToAlphabetic = true
+      }
+      return
+    }
+
+    if didAutoSwitchToAlphabetic, keyboardContext.keyboardType.isAlphabetic {
+      keyboardContext.setKeyboardType(keyboardContext.selectKeyboard)
+      didAutoSwitchToAlphabetic = false
+    }
+  }
+
+  func learnEnglishWordIfNeeded(afterInserting text: String) {
+    guard text.contains(where: { $0.isWhitespace || $0.isNewline || ".,!?;:)".contains($0) }) else { return }
+    let before = textDocumentProxy.documentContextBeforeInput ?? ""
+    let tokens = before.components(separatedBy: CharacterSet.whitespacesAndNewlines)
+    guard tokens.count >= 2 else { return }
+    let previous = tokens[tokens.count - 2].trimmingCharacters(in: CharacterSet(charactersIn: ".,!?;:()[]{}\"'"))
+    guard previous.count >= 2, previous.allSatisfy({ $0.isLetter || $0 == "'" }) else { return }
+    EnglishWordFrequencyStore.shared.record(word: previous)
+  }
+
+  func isLikelyCodeInputContext() -> Bool {
+    let before = textDocumentProxy.documentContextBeforeInput ?? ""
+    guard before.count >= 2 else { return false }
+    if before.contains("\n"),
+       before.range(of: #"[{}\[\]();=<>]"#, options: .regularExpression) != nil {
+      return true
+    }
+    return false
+  }
+
+  func codeSnippet(for token: String) -> String? {
+    let key = token.lowercased()
+    switch key {
+    case "fn": return "func "
+    case "imp": return "import "
+    case "ret": return "return "
+    case "pri": return "print()"
+    case "cl": return "console.log()"
+    default: return nil
+    }
+  }
+
   /**
    Update the autocomplete context with a certain result.
 
@@ -1059,6 +1440,59 @@ private extension KeyboardInputViewController {
 // MARK: - GURU 输入采集
 
 extension KeyboardInputViewController {
+  var textContextSyncWorkItem: DispatchWorkItem? {
+    get { objc_getAssociatedObject(self, &AssociatedKeys.textContextSyncWorkItem) as? DispatchWorkItem }
+    set { objc_setAssociatedObject(self, &AssociatedKeys.textContextSyncWorkItem, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  }
+
+  /// 是否由上下文自动切到了英文键盘（用于离开场景后恢复）
+  var didAutoSwitchToAlphabetic: Bool {
+    get { objc_getAssociatedObject(self, &AssociatedKeys.autoSwitchedToAlphabetic) as? Bool ?? false }
+    set { objc_setAssociatedObject(self, &AssociatedKeys.autoSwitchedToAlphabetic, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  }
+
+  /// 当前是否处于一次候选选择前的组字追踪阶段
+  var typoTrackingActive: Bool {
+    get { objc_getAssociatedObject(self, &AssociatedKeys.typoTrackingActive) as? Bool ?? false }
+    set { objc_setAssociatedObject(self, &AssociatedKeys.typoTrackingActive, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  }
+
+  /// 本次组字追踪开始时间
+  var typoTrackingStartedAt: Date? {
+    get { objc_getAssociatedObject(self, &AssociatedKeys.typoTrackingStartedAt) as? Date }
+    set { objc_setAssociatedObject(self, &AssociatedKeys.typoTrackingStartedAt, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  }
+
+  /// 上一帧组字串快照
+  var typoLastComposingText: String {
+    get { objc_getAssociatedObject(self, &AssociatedKeys.typoLastComposingText) as? String ?? "" }
+    set { objc_setAssociatedObject(self, &AssociatedKeys.typoLastComposingText, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  }
+
+  /// 本次组字中累计删除字符数
+  var typoDeleteCount: Int {
+    get { objc_getAssociatedObject(self, &AssociatedKeys.typoDeleteCount) as? Int ?? 0 }
+    set { objc_setAssociatedObject(self, &AssociatedKeys.typoDeleteCount, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  }
+
+  /// 删除后累计重打字符数
+  var typoRetypeCount: Int {
+    get { objc_getAssociatedObject(self, &AssociatedKeys.typoRetypeCount) as? Int ?? 0 }
+    set { objc_setAssociatedObject(self, &AssociatedKeys.typoRetypeCount, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  }
+
+  /// 是否发生过删除
+  var typoHasDelete: Bool {
+    get { objc_getAssociatedObject(self, &AssociatedKeys.typoHasDelete) as? Bool ?? false }
+    set { objc_setAssociatedObject(self, &AssociatedKeys.typoHasDelete, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  }
+
+  /// 操作轨迹（便于离线分析）
+  var typoOperationTrace: [String] {
+    get { objc_getAssociatedObject(self, &AssociatedKeys.typoOperationTrace) as? [String] ?? [] }
+    set { objc_setAssociatedObject(self, &AssociatedKeys.typoOperationTrace, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  }
+
   /// 本次 session 累积的完整文本
   var guruTextBuffer: String {
     get { objc_getAssociatedObject(self, &AssociatedKeys.textBuffer) as? String ?? "" }
@@ -1087,12 +1521,30 @@ extension KeyboardInputViewController {
   func guruBeginSession() {
     guruTextBuffer = ""
     guruSessionStartTime = Date()
+    let beforeSnapshot = textDocumentProxy.documentContextBeforeInput ?? ""
+    let lastSelectedApp = UserDefaults(suiteName: HamsterConstants.appGroupName)?
+      .string(forKey: HamsterConstants.guruLastSelectedSourceAppKey)?
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let normalizedLastSelectedApp = (lastSelectedApp?.isEmpty == false) ? lastSelectedApp : nil
+    keyboardContext.defaultClipboardSourceApp = normalizedLastSelectedApp
+    keyboardContext.confirmedClipboardSourceApp = normalizedLastSelectedApp
+    keyboardContext.didDismissClipboardSourcePromptInSession = false
+    keyboardContext.clipboardSourceAppPrompt = nil
+    keyboardContext.shouldShowClipboardSourceConfirmPrompt = false
+    keyboardContext.isClipboardSourceEditorVisible = false
     // 检测当前输入场景，决定本次 session 是否采集
     let category = guruDetectInputCategory()
     isCurrentSessionBlocked = InputTypeFilter.shared.isBlocked(category)
     guard !isCurrentSessionBlocked else { return }
+
+    if keyboardContext.displaySourceAppButton {
+      keyboardContext.clipboardSourceAppPrompt = ClipboardSourceAppService.shared.pendingSourceAppName()
+      keyboardContext.shouldShowClipboardSourceConfirmPrompt = true
+      keyboardContext.isClipboardSourceEditorVisible = true
+    }
+
     // 捕获光标前后各一段文本，作为本次输入的背景语境
-    let before = String((textDocumentProxy.documentContextBeforeInput ?? "").suffix(300))
+    let before = String(beforeSnapshot.suffix(300))
     let after  = String((textDocumentProxy.documentContextAfterInput  ?? "").prefix(100))
     let parts  = [before, after].filter { !$0.isEmpty }
     guruInitialContext = parts.joined(separator: "…")
@@ -1166,14 +1618,115 @@ extension KeyboardInputViewController {
     guruTextBuffer.removeLast(removeCount)
   }
 
+  /// 追踪组字串变化：统计“删除后又重打”的行为
+  func typoTrackInputChange(_ inputText: String) {
+    if inputText.isEmpty {
+      // 组字结束但未选候选（如切走/取消），清理状态
+      if typoTrackingActive {
+        resetTypoTracking()
+      }
+      return
+    }
+
+    if !typoTrackingActive {
+      typoTrackingActive = true
+      typoTrackingStartedAt = Date()
+      typoLastComposingText = inputText
+      typoDeleteCount = 0
+      typoRetypeCount = 0
+      typoHasDelete = false
+      typoOperationTrace = ["S:\(inputText)"]
+      return
+    }
+
+    let previous = typoLastComposingText
+    guard previous != inputText else { return }
+
+    let previousCount = previous.count
+    let currentCount = inputText.count
+
+    if currentCount < previousCount {
+      let delta = previousCount - currentCount
+      typoDeleteCount += delta
+      typoHasDelete = true
+      appendTypoTrace("D-\(delta):\(inputText)")
+    } else if currentCount > previousCount {
+      let delta = currentCount - previousCount
+      if typoHasDelete {
+        typoRetypeCount += delta
+        appendTypoTrace("R+\(delta):\(inputText)")
+      } else {
+        appendTypoTrace("I+\(delta):\(inputText)")
+      }
+    } else {
+      appendTypoTrace("M:\(inputText)")
+    }
+
+    typoLastComposingText = inputText
+  }
+
+  /// 候选词选中事件：作为一次组字统计结束点
+  func handleCandidateSelectionEvent(_ event: RimeContext.CandidateSelectionEvent) {
+    defer { resetTypoTracking() }
+    guard event.suggestion.index != QuickTextStore.candidateIndex else { return }
+    guard typoTrackingActive else { return }
+    guard typoHasDelete, typoRetypeCount > 0 else { return }
+
+    let start = typoTrackingStartedAt ?? event.selectedAt
+    let durationMs = max(0, Int(event.selectedAt.timeIntervalSince(start) * 1000))
+    let keyTapTrace = keyboardContext.typingCorrectionKeyTapTrace
+
+    let record = TypingCorrectionRecord(
+      durationMs: durationMs,
+      appContext: guruAppContext(),
+      keyboardType: String(describing: keyboardContext.keyboardType),
+      inputSchemaId: rimeContext.currentSchema?.schemaId,
+      composingTextBeforeSelection: event.composingText,
+      selectedCandidateText: event.suggestion.text,
+      selectedCandidateIndex: event.index,
+      deleteCount: typoDeleteCount,
+      retypeCount: typoRetypeCount,
+      operationTrace: typoOperationTrace,
+      keyTapTrace: keyTapTrace
+    )
+    TypingCorrectionService.shared.save(record)
+  }
+
+  private func appendTypoTrace(_ line: String) {
+    var trace = typoOperationTrace
+    trace.append(line)
+    if trace.count > 40 {
+      trace = Array(trace.suffix(40))
+    }
+    typoOperationTrace = trace
+  }
+
+  private func resetTypoTracking() {
+    typoTrackingActive = false
+    typoTrackingStartedAt = nil
+    typoLastComposingText = ""
+    typoDeleteCount = 0
+    typoRetypeCount = 0
+    typoHasDelete = false
+    typoOperationTrace = []
+    keyboardContext.resetTypingCorrectionKeyTapTrace()
+  }
+
   /// session 结束时保存（键盘收起）；隐私模式或类型被屏蔽时清空 buffer 但不保存
   func guruFinalizeSession() {
     let typed       = guruTextBuffer
     let startTime   = guruSessionStartTime
     let rawContext  = guruInitialContext
     let wasBlocked  = isCurrentSessionBlocked
+    let confirmedClipboardApp = keyboardContext.confirmedClipboardSourceApp
     guruTextBuffer          = ""
     guruInitialContext      = ""
+    keyboardContext.confirmedClipboardSourceApp = nil
+    keyboardContext.clipboardSourceAppPrompt = nil
+    keyboardContext.shouldShowClipboardSourceConfirmPrompt = false
+    keyboardContext.didDismissClipboardSourcePromptInSession = false
+    keyboardContext.defaultClipboardSourceApp = nil
+    keyboardContext.isClipboardSourceEditorVisible = false
     isCurrentSessionBlocked = false
 
     guard GURUPrivacyService.shared.isCollectionEnabled, !wasBlocked else { return }
@@ -1181,13 +1734,30 @@ extension KeyboardInputViewController {
     // 去重：裁掉 context 尾部与 typed 头部的重叠部分
     // （同一输入框多次唤起键盘时，上次打的内容会出现在下次的 context 末尾）
     let context = guruDeduplicateContext(rawContext, typed: typed)
-    let appCtx  = guruAppContext()
+    let baseAppCtx = guruAppContext()
+    var appCtx = baseAppCtx
+    let resolvedClipboardApp: String
+    if let confirmedClipboardApp, !confirmedClipboardApp.isEmpty {
+      resolvedClipboardApp = confirmedClipboardApp
+    } else {
+      resolvedClipboardApp = "未知"
+    }
+    appCtx += " · 来源App:\(resolvedClipboardApp)"
     GURUDataService.shared.saveSession(GURUEntry(
       startTime: startTime,
       text: typed,
       context: context,
       appContext: appCtx
     ))
+  }
+
+  /// 会话中刷新一次剪贴板来源 app，供来源 App 归属选择使用
+  func guruRefreshClipboardSourcePrompt() {
+    guard keyboardContext.displaySourceAppButton else { return }
+    guard !keyboardContext.didDismissClipboardSourcePromptInSession else { return }
+    guard keyboardContext.confirmedClipboardSourceApp == nil else { return }
+    keyboardContext.clipboardSourceAppPrompt = ClipboardSourceAppService.shared.pendingSourceAppName()
+    keyboardContext.shouldShowClipboardSourceConfirmPrompt = true
   }
 
   /// 去重：若 context 尾部与 typed 前缀有重叠，裁掉重叠部分
@@ -1280,10 +1850,19 @@ extension KeyboardInputViewController {
 }
 
 private enum AssociatedKeys {
+  static var textContextSyncWorkItem = "textContextSyncWorkItem"
+  static var autoSwitchedToAlphabetic = "autoSwitchedToAlphabetic"
   static var textBuffer = "guruTextBuffer"
   static var sessionStartTime = "guruSessionStartTime"
   static var initialContext = "guruInitialContext"
   static var sessionBlocked = "guruSessionBlocked"
+  static var typoTrackingActive = "guruTypoTrackingActive"
+  static var typoTrackingStartedAt = "guruTypoTrackingStartedAt"
+  static var typoLastComposingText = "guruTypoLastComposingText"
+  static var typoDeleteCount = "guruTypoDeleteCount"
+  static var typoRetypeCount = "guruTypoRetypeCount"
+  static var typoHasDelete = "guruTypoHasDelete"
+  static var typoOperationTrace = "guruTypoOperationTrace"
 }
 
 extension UIKeyboardType {

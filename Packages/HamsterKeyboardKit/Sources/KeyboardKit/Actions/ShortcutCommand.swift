@@ -35,6 +35,9 @@ public enum ShortcutCommand: CaseIterable, Hashable, Identifiable, Codable {
     ShortcutCommand.none,
     ShortcutCommand.sendKeys(""),
     ShortcutCommand.dismissKeyboard,
+    ShortcutCommand.toggleEnglishLearning,
+    ShortcutCommand.clearEnglishWordFrequency,
+    ShortcutCommand.exportEnglishWordFrequency,
   ]
 
   public var id: Self {
@@ -66,6 +69,9 @@ public enum ShortcutCommand: CaseIterable, Hashable, Identifiable, Codable {
   case none
   case sendKeys(String)
   case dismissKeyboard
+  case toggleEnglishLearning
+  case clearEnglishWordFrequency
+  case exportEnglishWordFrequency
 
   public init(rawValue: String) {
     switch rawValue {
@@ -117,6 +123,12 @@ public enum ShortcutCommand: CaseIterable, Hashable, Identifiable, Codable {
       self = .none
     case "#关闭键盘":
       self = .dismissKeyboard
+    case "#英文学习开关":
+      self = .toggleEnglishLearning
+    case "#清空英文词频":
+      self = .clearEnglishWordFrequency
+    case "#导出英文词频":
+      self = .exportEnglishWordFrequency
     default:
       guard let (key, value) = rawValue.attributeParse() else {
         self = .none
@@ -158,6 +170,9 @@ public enum ShortcutCommand: CaseIterable, Hashable, Identifiable, Codable {
     case .none: return "无"
     case .sendKeys(let keys): return "sendKeys(\(keys))"
     case .dismissKeyboard: return "#关闭键盘"
+    case .toggleEnglishLearning: return "#英文学习开关"
+    case .clearEnglishWordFrequency: return "#清空英文词频"
+    case .exportEnglishWordFrequency: return "#导出英文词频"
     }
   }
 

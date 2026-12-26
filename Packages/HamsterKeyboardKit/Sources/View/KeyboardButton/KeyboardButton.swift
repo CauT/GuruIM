@@ -102,6 +102,12 @@ public class KeyboardButton: UIControl {
   var userInterfaceStyle: UIUserInterfaceStyle
   private var enableButtonUnderBorder: Bool
 
+  private enum TouchAnimation {
+    static let pressedScale: CGFloat = 0.965
+    static let pressDuration: TimeInterval = 0.035
+    static let releaseDuration: TimeInterval = 0.055
+  }
+
   // MARK: - subview
 
   /// 按键内容视图
@@ -287,17 +293,45 @@ public class KeyboardButton: UIControl {
       buttonContentView.layer.borderWidth = style.border?.size ?? 1
     }
 
+    animateTouchState(isPressed)
+
     if isPressed {
       if enableButtonUnderBorder {
-        underShadowShape.opacity = 0
+        setUnderShadowVisible(false)
       }
       addInputCallout()
     } else {
       if enableButtonUnderBorder {
-        underShadowShape.opacity = 1
+        setUnderShadowVisible(true)
       }
       removeInputCallout()
     }
+  }
+
+  func animateTouchState(_ isPressed: Bool) {
+    let animations = {
+      self.buttonContentView.transform = isPressed
+        ? CGAffineTransform(scaleX: TouchAnimation.pressedScale, y: TouchAnimation.pressedScale)
+        : .identity
+    }
+
+    let duration = UIAccessibility.isReduceMotionEnabled
+      ? 0
+      : (isPressed ? TouchAnimation.pressDuration : TouchAnimation.releaseDuration)
+
+    UIView.animate(
+      withDuration: duration,
+      delay: 0,
+      options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseOut],
+      animations: animations
+    )
+  }
+
+  func setUnderShadowVisible(_ visible: Bool) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    underShadowShape.opacity = visible ? 1 : 0
+    CATransaction.commit()
   }
 
   func getButtonStyle(isPressed: Bool) -> KeyboardButtonStyle {

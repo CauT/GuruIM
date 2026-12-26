@@ -125,6 +125,7 @@ public extension KeyboardAction {
     case .symbol(let symbol): return { $0?.insertSymbol(symbol) }
     case .symbolOfDark(let symbol): return { $0?.insertSymbol(symbol) }
     case .shortCommand(let command): return { $0?.tryHandleShortcutCommand(command) }
+    case .quickText(let id): return { $0?.insertQuickText(id: id) }
     case .chineseNineGrid(let symbol): return {
         var char = symbol.char
         // 将 ADGJMPTW 转 23456789
@@ -204,6 +205,7 @@ public extension KeyboardAction {
     case .symbol(let symbol): return { $0?.insertSymbol(symbol) }
     case .symbolOfDark(let symbol): return { $0?.insertSymbol(symbol) }
     case .shortCommand(let command): return { $0?.tryHandleShortcutCommand(command) }
+    case .quickText(let id): return { $0?.insertQuickText(id: id) }
     case .chineseNineGrid(let symbol): return {
         var char = symbol.char
         // 将 ADGJMPTW 转 23456789

@@ -2,6 +2,8 @@
 #import "../C/rime_api.h"
 #import "../C/rime_levers_api.h"
 
+extern void IRimeEnsureLuaModule(void);
+
 static id<IRimeNotificationDelegate> notificationDelegate = nil;
 
 // 定义加载模块
@@ -58,7 +60,9 @@ static void rimeNotificationHandler(void *contextObject,
   }
 }
 
-@implementation IRimeTraits
+@implementation IRimeTraits {
+  NSMutableData *modulePointers;
+}
 
 @synthesize sharedDataDir;
 @synthesize userDataDir;
@@ -92,8 +96,20 @@ static void rimeNotificationHandler(void *contextObject,
   if (appName != nil) {
     traits -> app_name = [appName UTF8String];
   }
-  // 模块定义
-  // traits -> modules = hamster_modules;
+  if (RIME_STRUCT_HAS_MEMBER(*traits, traits->min_log_level)) {
+    traits->min_log_level = minLogLevel;
+  }
+  if (logDir != nil && RIME_STRUCT_HAS_MEMBER(*traits, traits->log_dir)) {
+    traits->log_dir = [logDir UTF8String];
+  }
+  if (modules.count > 0) {
+    modulePointers = [NSMutableData dataWithLength:(modules.count + 1) * sizeof(const char *)];
+    const char **names = (const char **)modulePointers.mutableBytes;
+    for (NSUInteger index = 0; index < modules.count; ++index) {
+      names[index] = modules[index].UTF8String;
+    }
+    traits->modules = names;
+  }
   if (prebuiltDataDir != nil) {
     traits -> prebuilt_data_dir = [prebuiltDataDir UTF8String];
   }
@@ -330,9 +346,11 @@ static RimeLeversApi *get_levers() {
 }
 
 - (void)setup:(IRimeTraits *)traits {
+  IRimeEnsureLuaModule();
   RIME_STRUCT(RimeTraits, rimeTraits);
   [traits rimeTraits:&rimeTraits];
   RimeSetup(&rimeTraits);
+  [IRimeLogCapture disableFileLogging];
 }
 
 - (void)initialize:(IRimeTraits *)traits {
@@ -404,9 +422,11 @@ static RimeLeversApi *get_levers() {
 
 - (BOOL)processKey:(NSString *)keyCode andSession:(RimeSessionId)session {
   @autoreleasepool {
-    const char *code = [keyCode UTF8String][0];
-    // TODO: code转换
-    return RimeProcessKey(session, code, 0);
+    const char *code = [keyCode UTF8String];
+    if (code == NULL || code[0] == '\0') {
+      return NO;
+    }
+    return RimeProcessKey(session, (unsigned char)code[0], 0);
   }
 }
 

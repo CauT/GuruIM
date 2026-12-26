@@ -76,19 +76,15 @@ public protocol KeyboardController: AnyObject {
   /// 快捷指令
   func tryHandleShortcutCommand(_ command: ShortcutCommand)
 
+  /// 插入快捷文本。
+  func insertQuickText(id: String)
+
   /**
    Perform an autocomplete operation.
 
    执行自动完成操作。
    */
   func performAutocomplete()
-
-  /**
-   Perform a keyboard-initiated dictation operation.
-
-   执行键盘启动的听写操作。
-   */
-  // func performDictation()
 
   /**
    Perform a text context sync.

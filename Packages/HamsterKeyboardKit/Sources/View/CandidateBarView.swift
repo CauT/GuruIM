@@ -5,6 +5,7 @@
 //  Created by morse on 2023/8/19.
 //
 
+import Combine
 import HamsterKit
 import HamsterUIKit
 import UIKit
@@ -30,6 +31,7 @@ public class CandidateBarView: NibLessView {
   private var keyboardContext: KeyboardContext
   private var rimeContext: RimeContext
   private var userInterfaceStyle: UIUserInterfaceStyle
+  private var subscriptions = Set<AnyCancellable>()
 
   /// 拼音Label
   lazy var phoneticLabel: UILabel = {
@@ -131,6 +133,7 @@ public class CandidateBarView: NibLessView {
     constructViewHierarchy()
     activateViewConstraints()
     setupAppearance()
+    combine()
   }
 
   /// 构建视图层次
@@ -227,11 +230,24 @@ public class CandidateBarView: NibLessView {
     setupAppearance()
   }
 
+  func combine() {
+    keyboardContext.$candidatesViewState
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] state in
+        self?.updateStateControl(state)
+      }
+      .store(in: &subscriptions)
+  }
+
   @objc func changeState() {
     let state: State = keyboardContext.candidatesViewState.isCollapse() ? .expand : .collapse
+    updateStateControl(state)
+    keyboardContext.candidatesViewState = state
+  }
+
+  private func updateStateControl(_ state: State) {
     stateImageView.image = stateImage(state)
     verticalLine.isHidden = state == .expand
-    keyboardContext.candidatesViewState = state
   }
 
   // 状态图片

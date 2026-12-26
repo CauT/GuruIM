@@ -622,6 +622,12 @@ public extension String {
       }
       let command = ShortcutCommand(rawValue: value == "#繁简切换" ? "#简繁切换" : value)
       return .shortCommand(command)
+    case "quickText".lowercased():
+      guard !value.isEmpty else {
+        Logger.statistics.error("\(self) keyboardAction type: \(type), value is empty")
+        return nil
+      }
+      return .quickText(value)
     case "chineseNineGrid".lowercased():
       guard !value.isEmpty else {
         Logger.statistics.error("\(self) keyboardAction type: \(type), value is empty")
@@ -724,6 +730,8 @@ public extension KeyboardAction {
     case .cleanSpellingArea: return "重输"
     case .delimiter: return "分词"
     case .shortCommand(let command): return command.text
+    case .quickText(let id):
+      return QuickTextStore.shared.entry(id: id)?.title ?? "快捷文本"
     default: return ""
     }
   }
@@ -753,6 +761,8 @@ public extension KeyboardAction {
       return "symbol(\(symbol.char))"
     case .shortCommand(let command):
       return "shortCommand(\(command.rawValue))"
+    case .quickText(let id):
+      return "quickText(\(id))"
     case .chineseNineGrid(let symbol):
       return "chineseNineGrid(\(symbol.char))"
     case .none:

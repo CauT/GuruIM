@@ -14,13 +14,12 @@ class GURUViewModel: ObservableObject {
   @Published var uploadProgress: Double = 0
   @Published var statusMessage: String = ""
   @Published var totalEntryCount: Int = 0
+  @Published var correctionEntryCount: Int = 0
   @Published var storageSize: String = ""
 
   // MARK: - Clipboard State
 
   @Published var clipboardEnabled: Bool = ClipboardMonitorService.shared.isEnabled
-  @Published var clipboardEntryCount: Int = 0
-  @Published var clipboardPreviewEntries: [ClipboardEntry] = []
 
 
   // MARK: - AI State
@@ -33,6 +32,7 @@ class GURUViewModel: ObservableObject {
   @Published var savedPrompts: [AIPrompt] = AIService.shared.savedPrompts
 
   private let service = GURUDataService.shared
+  private let correctionService = TypingCorrectionService.shared
   private let clipboardService = ClipboardMonitorService.shared
   private let aiService = AIService.shared
 
@@ -43,22 +43,22 @@ class GURUViewModel: ObservableObject {
   // MARK: - Data
 
   func reload() {
-    availableDates = service.availableDates()
+    let guruDates = service.availableDates()
+    let correctionDates = correctionService.availableDates()
+    availableDates = Array(Set(guruDates + correctionDates))
+      .filter { entryCount(for: $0) > 0 }
+      .sorted(by: >)
     totalEntryCount = service.totalEntryCount()
+    correctionEntryCount = correctionService.totalCount()
     storageSize = formatBytes(service.localStorageSize())
     selectedDates = Set(availableDates)
-    if let first = availableDates.first { loadPreview(for: first) }
-    reloadClipboard()
-  }
-
-  func reloadClipboard() {
-    clipboardEnabled = clipboardService.isEnabled
-    clipboardEntryCount = clipboardService.totalEntryCount()
-    if let today = clipboardService.availableDates().first {
-      clipboardPreviewEntries = Array(clipboardService.entries(for: today).suffix(5).reversed())
+    if let first = availableDates.first {
+      loadPreview(for: first)
     } else {
-      clipboardPreviewEntries = []
+      previewDate = nil
+      previewEntries = []
     }
+    clipboardEnabled = clipboardService.isEnabled
   }
 
   func toggleClipboardMonitor(_ enabled: Bool) {
@@ -105,6 +105,10 @@ class GURUViewModel: ObservableObject {
 
   func exportMarkdown() -> String { service.exportMarkdown(dates: Array(selectedDates).sorted()) }
 
+  func exportCorrectionsCSV() -> String {
+    correctionService.exportCSV(dates: Array(selectedDates).sorted())
+  }
+
   func exportFileURL() -> URL? {
     let markdown = exportMarkdown()
     let filename = "GURU-Export-\(Date().formatted(date: .abbreviated, time: .omitted)).md"
@@ -113,29 +117,69 @@ class GURUViewModel: ObservableObject {
     return url
   }
 
+  func exportCorrectionsFileURL() -> URL? {
+    let csv = exportCorrectionsCSV()
+    let filename = "GURU-Corrections-\(Date().formatted(date: .abbreviated, time: .omitted)).csv"
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+    try? csv.write(to: url, atomically: true, encoding: .utf8)
+    return url
+  }
+
   // MARK: - Delete
 
-  func deleteDate(_ date: Date) { service.deleteEntries(for: date); reload() }
-  func deleteSelected() { selectedDates.forEach { service.deleteEntries(for: $0) }; reload() }
+  func deleteDate(_ date: Date) {
+    deleteLocalRecords(for: date)
+    reload()
+  }
+
+  func deleteSelected() {
+    let dates = selectedDates
+    dates.forEach { deleteLocalRecords(for: $0) }
+    reload()
+  }
 
   func deleteEntry(id: UUID) {
     guard let date = previewDate else { return }
     service.deleteEntry(id: id, for: date)
     previewEntries.removeAll { $0.id == id }
     totalEntryCount = service.totalEntryCount()
+    if previewEntries.isEmpty {
+      previewDate = nil
+    }
+    if entryCount(for: date) == 0 {
+      availableDates.removeAll { $0 == date }
+      selectedDates.remove(date)
+    }
   }
 
-  func deleteClipboardEntry(id: UUID) {
-    guard let date = clipboardService.availableDates().first else { return }
-    clipboardService.deleteEntry(id: id, for: date)
-    clipboardPreviewEntries.removeAll { $0.id == id }
-    clipboardEntryCount = clipboardService.totalEntryCount()
+  private func deleteLocalRecords(for date: Date) {
+    service.deleteEntries(for: date)
+    correctionService.deleteEntries(for: date)
   }
 
-  func clearAllClipboardEntries() {
-    clipboardService.deleteAllEntries()
-    clipboardPreviewEntries.removeAll()
-    clipboardEntryCount = 0
+  /// 迁移旧的剪贴板记录到 GURU 存储
+  func migrateClipboardEntries() {
+    let clipDates = clipboardService.availableDates()
+    guard !clipDates.isEmpty else { return }
+    for date in clipDates {
+      let entries = clipboardService.entries(for: date)
+      for entry in entries {
+        let text: String
+        if entry.contentType == .image {
+          text = "[图片: \(entry.imageFilename ?? "unknown")]"
+        } else {
+          text = entry.content
+        }
+        let guruEntry = GURUEntry(
+          startTime: entry.timestamp,
+          text: text,
+          context: nil,
+          appContext: "剪贴板/\(entry.contentType.rawValue)"
+        )
+        service.saveSession(guruEntry)
+      }
+      clipboardService.deleteEntries(for: date)
+    }
   }
 
   // MARK: - AI
@@ -161,20 +205,13 @@ class GURUViewModel: ObservableObject {
   }
 
   /// 构建携带选定日期数据的用户消息并发送
-  func sendAIQuery(prompt: AIPrompt, includeGURU: Bool, includeClipboard: Bool) {
+  /// 剪贴板记录已统一存储在 GURU 中，无需单独处理
+  func sendAIQuery(prompt: AIPrompt) {
     var contextText = prompt.content
 
-    if includeGURU && !selectedDates.isEmpty {
+    if !selectedDates.isEmpty {
       contextText += "\n\n## 我的输入记录（选定日期）\n\n"
       contextText += service.exportMarkdown(dates: Array(selectedDates).sorted())
-    }
-
-    if includeClipboard {
-      let clipDates = clipboardService.availableDates()
-      if !clipDates.isEmpty {
-        contextText += "\n\n## 我的剪贴板记录\n\n"
-        contextText += clipboardService.exportMarkdown(dates: clipDates)
-      }
     }
 
     sendAIMessage(content: contextText)
@@ -225,7 +262,9 @@ class GURUViewModel: ObservableObject {
 
   // MARK: - Helpers
 
-  func entryCount(for date: Date) -> Int { service.entries(for: date).count }
+  func entryCount(for date: Date) -> Int {
+    service.entries(for: date).count + correctionService.entries(for: date).count
+  }
   func formattedDate(_ date: Date) -> String { GURUDataService.dateFormatter.string(from: date) }
 
   private func formatBytes(_ bytes: Int64) -> String {

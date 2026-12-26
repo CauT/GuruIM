@@ -7,6 +7,7 @@
 
 import Combine
 import HamsterKeyboardKit
+import HamsterKit
 import HamsterUIKit
 import ProgressHUD
 import UIKit
@@ -49,7 +50,7 @@ class KeySwipeSettingsViewController: NibLessViewController {
       .receive(on: DispatchQueue.main)
       .sink { [unowned self] option, swipe, key, keyboardType in
         if option == .character || option == .symbol {
-          alertText(alertTitle: "字符修改", submitTitle: "保存", submitCallback: { textField in
+          alertText(alertTitle: option == .character ? "文本修改" : "符号修改", submitTitle: "保存", submitCallback: { textField in
             guard let char = textField.text, !char.isEmpty else { return }
             var key = key
             var swipe = swipe
@@ -59,6 +60,29 @@ class KeySwipeSettingsViewController: NibLessViewController {
             self.keyboardSettingsViewModel.saveKeySwipe(key, keyboardType: keyboardType)
             // 更新页面
             self.updateWithKey(key, for: keyboardType)
+          })
+          return
+        }
+
+        if option == .quickText {
+          let entries = QuickTextStore.shared.directInsertEntries()
+          guard !entries.isEmpty else {
+            ProgressHUD.failed("没有可直插的快捷文本")
+            return
+          }
+          alertOptionSheet(alertTitle: "快捷文本修改", addAlertOptions: { [unowned self] optionMenu in
+            entries.forEach { entry in
+              let title = entry.trigger.isEmpty ? entry.title : "\(entry.title)（\(entry.trigger)）"
+              optionMenu.addAction(UIAlertAction(title: title, style: .default) { _ in
+                var key = key
+                var swipe = swipe
+                swipe.action = .quickText(entry.id)
+                guard let index = key.swipe.firstIndex(where: { $0.direction == swipe.direction }) else { return }
+                key.swipe[index] = swipe
+                self.keyboardSettingsViewModel.saveKeySwipe(key, keyboardType: keyboardType)
+                self.updateWithKey(key, for: keyboardType)
+              })
+            }
           })
           return
         }

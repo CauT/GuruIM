@@ -227,6 +227,20 @@ class KeyboardRootView: NibLessView {
     contentMode = .redraw
   }
 
+  func restoreCollapsedCandidateLayoutIfNeeded() {
+    guard keyboardContext.enableToolbar else { return }
+    keyboardContext.candidatesViewState = .collapse
+    candidateViewState = .collapse
+    toolbarHeightConstraint?.constant = keyboardContext.heightOfToolbar
+
+    if primaryKeyboardView.superview !== self {
+      addSubview(primaryKeyboardView)
+    }
+    NSLayoutConstraint.deactivate(toolbarExpandDynamicConstraints)
+    NSLayoutConstraint.activate(toolbarCollapseDynamicConstraints)
+    setNeedsLayout()
+  }
+
   // MARK: - Layout
 
   /// 构建视图层次

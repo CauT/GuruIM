@@ -22,14 +22,6 @@ import UIKit
  ``iPadKeyboardLayoutProvider`` 和 ``iPhoneKeyboardLayoutProvider`` 使用该类，
  因为它们旨在创建特定平台的系统键盘布局。
 
- Since keyboard extensions don't support `dictation` without
- having to jump through hoops (see SwiftKey) the initializer
- has a `dictationReplacement` parameter, that can be used to
- place another action where the dictation key would go.
-
- 由于键盘扩展不支持 `dictation` 听写，因此必须通过重重关卡（参见 SwiftKey），
- 因此初始化器有一个 `dictationReplacement` 参数，可用于在听写键的位置放置其他操作。
-
  If you want to create an entirely custom layout, you should
  just implement `KeyboardLayoutProvider`.
 

@@ -1,0 +1,1103 @@
+# Rime table
+# coding: utf-8
+#@/db_name	custom_phrase.txt
+#@/db_type	tabledb
+#
+# GuruIM 咕噜输入法 - 日常高频词优化
+# 基于现代中文日常聊天、工作、生活场景的词频预估
+#
+# 格式：词汇<Tab>编码<Tab>权重
+# 注意：完整编码的词会无法参与造词，所以主要覆盖缩写编码
+#
+# version: "2026-03-29"
+#
+# 此行之后不能写注释
+
+噷	hm
+呣	m
+呒	m
+
+有	u	3
+又	u	2
+由	u	1
+
+一	i	4
+以	i	3
+已	i	2
+亦	i	1
+
+的	d	2
+地	d	1
+
+了	l	2
+啦	l	1
+
+是	s	2
+十	s	1
+
+我	w	2
+哦	o	2
+
+不	b	2
+把	b	1
+
+在	z	2
+这	z	1
+
+你	n	2
+那	n	1
+
+他	t	2
+她	t	1
+
+人	r	2
+让	r	1
+
+对	du	3
+都	du	2
+
+好	h	2
+和	h	1
+
+没	me	2
+
+就	ji	2
+
+到	da	2
+
+去	q	2
+其	q	1
+
+会	hu	2
+
+可	k	2
+
+要	y	2
+也	y	1
+
+说	sh	2
+啥	sh	1
+
+能	ne	2
+
+很	he	2
+
+看	ka	2
+
+还	ha	2
+
+想	xi	2
+
+过	gu	2
+
+吧	ba	2
+
+么	me	3
+
+做	zu	2
+
+吗	ma	2
+
+呢	ne	3
+
+啊	a	2
+
+嗯	en	3
+嗯	n	3
+
+哈	ha	3
+
+行	xi	3
+
+噢	o	3
+
+哇	wa	2
+
+呀	ya	2
+
+哎	ai	2
+
+喔	o	4
+
+嘿	hei	2
+
+哟	yo	2
+
+嗨	hai	2
+
+嘛	ma	3
+
+呗	bei	2
+
+哼	hen	2
+
+唉	ai	3
+
+哦	o	5
+
+诶	ei	2
+
+哪	na	2
+
+啦	la	2
+
+喽	lo	2
+
+咯	lo	3
+
+嘞	le	2
+
+喏	no	2
+
+咦	yi	2
+
+呐	na	3
+
+咋	za	2
+
+咩	mie	2
+
+一个	ig
+有个	ug
+是一个	sig
+有一个	uig
+有一个	uyig
+有一个	uyige
+有没有	umu
+有没有	umeiu
+又有	uu
+又又又	uuu
+又双叒叕	uuuu
+
+这个	zg
+那个	ng
+哪个	ng	2
+每个	mg
+几个	jg
+多个	dg
+两个	lg
+整个	zg	2
+第一个	dyg
+下一个	xyg
+上一个	syg
+另一个	lyg
+某个	mg	2
+
+我的	wd
+你的	nd
+他的	td
+她的	td	2
+它的	td	3
+我们	wm
+你们	nm
+他们	tm
+她们	tm	2
+大家	dj
+自己	zj
+别人	br
+对方	df
+彼此	bc
+所有人	syr
+每个人	mgr
+谁	sei
+某人	mr
+
+什么	sm
+怎么	zm
+为什么	wsm
+怎么样	zmy
+怎么办	zmb
+怎么说	zms
+怎么了	zml
+怎么回事	zmhs
+什么时候	smsh
+什么意思	smys
+多少	ds
+多少钱	dsq
+哪里	nl
+哪儿	nr
+为啥	ws
+咋了	zl
+咋回事	zhs
+干嘛	gm
+凭什么	psm
+谁啊	sa
+啥意思	sys
+干啥	gs
+咋整	zz
+怎么搞	zmg
+干什么	gsm
+什么鬼	smg
+什么情况	smqk
+啥情况	sqk
+几点	jd
+几号	jh
+几楼	jl
+几岁	js
+哪天	nt
+哪位	nw
+
+可以	ky
+可以的	kyd
+好的	hd
+好吧	hb
+好呀	hy
+好啊	ha	4
+好嘞	hl
+好哒	hd	2
+好滴	hd	3
+没有	mu
+没事	ms
+没问题	mwt
+没关系	mgx
+不是	bs
+不会	bh
+不用	by
+不行	bx
+不了	bl
+不好	bh	2
+不对	bd
+不错	bc
+不知道	bzd
+不客气	bkq
+不可以	bky
+不一定	byd
+不一样	byy
+不需要	bxy
+不可能	bkn
+不好意思	bhys
+不至于	bzy
+不然	br
+不想	bx	2
+不要	by	2
+不能	bn
+不如	br	2
+不太	bt
+不够	bg
+不敢	bg	2
+不必	bb
+不怕	bp
+不急	bj
+不见得	bjd
+不得不	bdb
+不得了	bdl
+不好说	bhs
+不方便	bfb
+
+知道	zd
+知道了	zdl
+不知道	bzd
+我知道	wzd
+你知道	nzd
+谁知道	szd
+知不知道	zbzd
+你知道吗	nzdm
+
+谢谢	xx
+谢谢你	xxn
+谢谢啦	xxl
+谢谢老板	xxlb
+感谢	gx
+多谢	dx
+抱歉	bq
+对不起	dbq
+不好意思	bhys
+麻烦	mf
+麻烦你	mfn
+麻烦了	mfl
+麻烦你了	mfnl
+辛苦	xk
+辛苦了	xkl
+辛苦你了	xknl
+拜托	bt
+拜托了	btl
+劳驾	lj
+客气	kq
+太客气了	tkql
+别客气	bkq	2
+不用谢	byx
+应该的	ygd
+没事儿	msr
+别说了	bsl
+太感谢了	tgxl
+
+因为	yw
+所以	sy
+但是	ds
+不过	bg
+而且	eq
+然后	rh
+如果	rg
+虽然	sr
+或者	hz
+还是	hs
+只是	zs
+其实	qs
+当然	dr
+已经	yj
+一直	yz
+一定	yd
+应该	yg
+可能	kn
+估计	gj
+肯定	kd
+确实	qs	2
+确认	qr
+毕竟	bj
+反正	fz
+总之	zz	2
+另外	lw
+除了	cl
+关于	gy
+对于	dy
+至少	zs	2
+至于	zy
+尤其	yq
+甚至	sz
+即使	js
+只要	zy	2
+只有	zy	3
+无论	wl
+不管	bg	3
+既然	jr
+于是	ys
+因此	yc
+从而	ce
+否则	fz	2
+何况	hk
+哪怕	np
+即便	jb
+况且	kq	2
+以及	yj	2
+并且	bq	2
+要么	ym
+要不	yb
+要不然	ybr
+或许	hx
+比如	br	3
+例如	lr
+比如说	brs
+简单来说	jdls
+换句话说	hjhs
+说白了	sbl
+说实话	ssh
+老实说	lss
+实际上	sjsh
+事实上	sssh
+本来	bl	3
+原来	yl
+难道	nd	2
+居然	jr	2
+竟然	jr	3
+果然	gr
+忽然	hr
+突然	tr
+当然了	drl
+显然	xr
+必然	br	4
+依然	yr
+仍然	rr
+
+今天	jt
+明天	mt
+昨天	zt
+后天	ht
+前天	qt
+大后天	dht
+上午	sw
+下午	xw
+晚上	ws
+早上	zs	2
+中午	zw
+凌晨	lc
+傍晚	bw
+半夜	by	3
+周一	zy	4
+周二	ze
+周三	zs	3
+周四	zs	4
+周五	zw	2
+周六	zl
+周日	zr
+周末	zm
+上周	sz
+下周	xz
+这周	zz	4
+本周	bz
+上个月	sgm
+下个月	xgm
+这个月	zgm
+本月	by	4
+今年	jn
+明年	mn
+去年	qn
+前年	qn	2
+春天	ct
+夏天	xt
+秋天	qt	2
+冬天	dt
+最近	zj
+现在	xz
+刚才	gc
+马上	ms	2
+等一下	dyx
+等一等	dyd
+等会	dh
+等会儿	dhr
+一会	yh
+一会儿	yhr
+一下	yx
+一下子	yxz
+以后	yh	2
+之前	zq
+之后	zh
+以前	yq	2
+以来	yl
+当时	ds	2
+那时候	nsh
+小时候	xsh
+这段时间	zdsh
+一段时间	ydsh
+长时间	csh
+暂时	zs	5
+临时	ls
+随时	ss
+同时	ts
+及时	js	2
+按时	as
+准时	zs	6
+过几天	gjt
+过两天	glt
+改天	gt
+哪天	nt	2
+某天	mt	3
+有空	yk
+没空	mk
+抽空	ck
+有时间	ysj
+没时间	msj
+
+上班	sb
+下班	xb
+开会	kh
+加班	jb
+放假	fj
+工作	gz
+会议	hy
+项目	xm
+进度	jd
+需求	xq
+方案	fa
+测试	cs
+上线	sx
+发布	fb
+部署	bs	2
+提交	tj
+合并	hb	2
+修复	xf
+优化	yh	3
+重构	zg	2
+文档	wd	2
+反馈	fk
+问题	wt
+任务	rw
+排期	pq
+排查	pc
+调试	ts	2
+审核	sh	3
+评审	ps
+迭代	dd
+版本	bb
+回滚	hg
+报告	bg	4
+汇报	hb	3
+总结	zj	2
+分析	fx
+计划	jh
+预算	ys	2
+流程	lc	2
+规范	gf
+标准	bz	2
+负责	fz	3
+跟进	gj	4
+沟通	gt
+协调	xt
+推动	td
+落实	ls	2
+执行	zx
+安排	ap
+确定	qd
+取消	qx
+延期	yq	3
+完成	wc
+搞定	gd
+处理	cl	2
+解决	jj
+通知	tz
+提醒	tx
+催一下	cyx
+对齐	dq
+拉齐	lq
+同步	tb	2
+复盘	fp
+梳理	sl
+整理	zl
+对接	dj	2
+交付	jf
+排期	pq	2
+上游	sy	2
+下游	xy
+甲方	jf	2
+乙方	yf
+客户	kh	2
+用户	yh	4
+产品	cp
+运营	yy
+技术	js	3
+前端	qd	2
+后端	hd	4
+算法	sf
+数据	sj	3
+设计	sj	4
+测试	cs	2
+研发	yf	2
+领导	ld
+老板	lb
+同事	ts	3
+老师	ls	3
+同学	tx	2
+朋友	py
+功能	gn
+接口	jk	2
+数据库	sjk
+服务器	fwq
+代码	dm
+配置	pz
+环境	hj	4
+线上	xs	2
+线下	xx	5
+生产	sc
+开发	kf
+日志	rz
+监控	jk	3
+告警	gj	7
+权限	qx	2
+账号	zh	3
+后台	ht	2
+系统	xt	2
+平台	pt
+模块	mk
+组件	zj	5
+框架	kj
+架构	jg
+性能	xn
+并发	bf
+缓存	hc
+队列	dl	3
+消息	xx	6
+推送	ts	4
+回调	hd	5
+异步	yb	2
+同步	tb	3
+重试	cs	3
+超时	cs	4
+报错	bc	2
+异常	yc	2
+崩溃	bk
+
+老婆	lp
+老公	lg
+宝宝	bb	2
+爸爸	bb	3
+妈妈	mm
+爷爷	yy	2
+奶奶	nn
+哥哥	gg
+姐姐	jj	2
+弟弟	dd	2
+妹妹	mm	2
+儿子	ez
+女儿	ne	4
+孩子	hz	2
+家人	jr	2
+亲爱的	qad
+老爸	lb	2
+老妈	lm
+闺蜜	gm	2
+兄弟	xd
+哥们	gm	3
+姐们	jm
+大哥	dg
+大姐	dj	3
+小哥	xg
+美女	mn
+帅哥	sg
+小姐姐	xjj
+小哥哥	xgg
+
+吃饭	cf
+睡觉	sj	5
+回家	hj
+出门	cm
+休息	xx	2
+运动	yd	2
+学习	xx	3
+旅游	ly
+聊天	lt
+逛街	gj	5
+买东西	mdx
+打球	dq
+跑步	pb
+健身	js	4
+游泳	yy	3
+看电影	kdy
+看书	ks
+听歌	tg
+做饭	zf
+洗澡	xz	2
+散步	sb	2
+开车	kc
+坐车	zc
+打车	dc
+走路	zl	2
+等车	dc	2
+堵车	dc	3
+迟到	cd
+早退	zt	2
+出差	cc
+请假	qj
+约饭	yf	3
+聚餐	jc
+唱歌	cg
+喝酒	hj	2
+喝咖啡	hkf
+喝茶	hc
+喝水	hs	2
+干杯	gb
+减肥	jf	3
+养生	ys	3
+遛狗	lg	2
+撸猫	lm
+搬家	bj	2
+装修	zx	2
+打扫	ds	3
+做家务	zjw
+带孩子	dhz
+接孩子	jhz
+送孩子	shz
+看医生	kys
+挂号	gh
+体检	tj	2
+配眼镜	pyj
+剪头发	jtf
+理发	lf
+化妆	hz	3
+拍照	pz	2
+自拍	zp
+旅行	lx
+度假	dj	4
+露营	ly	2
+爬山	ps	2
+钓鱼	dy	3
+
+手机	sj	6
+电脑	dn
+电话	dh
+微信	wx
+支付宝	zfb
+淘宝	tb
+京东	jd	2
+拼多多	pdd
+抖音	dy	2
+快递	kd	2
+外卖	wm
+地铁	dt	2
+公交	gj	6
+出租车	czc
+高铁	gt	2
+飞机	fj	2
+滴滴	dd	3
+美团	mt	2
+饿了么	elm
+闲鱼	xy	2
+小红书	xhs
+B站	bz	3
+知乎	zh	2
+豆瓣	db
+百度	bd	2
+谷歌	gg	2
+苹果	pg
+华为	hw
+小米	xm	2
+充电	cd	2
+充电器	cdq
+耳机	ej
+数据线	sjx
+网络	wl
+WiFi	wifi
+信号	xh
+流量	ll
+密码	mm	3
+验证码	yzm
+二维码	ewm
+APP	app
+下载	xz	3
+安装	az
+更新	gx	2
+卸载	xz	4
+注册	zc	2
+登录	dl
+退出	tc
+截图	jt	2
+录屏	lp	3
+蓝牙	ly	3
+热点	rd
+投屏	tp
+扫码	sm	2
+拍照	pz	3
+相机	xj
+相册	xc
+壁纸	bz	4
+铃声	ls	4
+闹钟	nz
+导航	dh	2
+地图	dt	3
+
+红包	hb	4
+转账	zz	5
+收款	sk
+付款	fk	2
+余额	ye
+工资	gz	2
+奖金	jj	3
+报销	bx	3
+发票	fp	2
+账单	zd	3
+消费	xf	2
+打折	dz
+优惠	yh	5
+满减	mj
+免费	mf	2
+划算	hs	3
+便宜	py	2
+涨价	zj	3
+降价	jj	4
+房租	fz	4
+水电	sd	2
+物业	wy
+房贷	fd
+车贷	cd	3
+信用卡	xyk
+花呗	hb	5
+借呗	jb	2
+理财	lc	3
+基金	jj	6
+股票	gp
+利率	ll	2
+利息	lx	2
+投资	tz	2
+预算	ys	4
+存款	ck	2
+
+地址	dz	2
+电话号码	dhhm
+身份证	sfz
+银行卡	yhk
+快递单号	kddh
+订单号	ddh
+收货地址	shdz
+手机号	sjh
+邮箱	yx	3
+邮编	yb	3
+
+太好了	thl
+太棒了	tbl
+太强了	tql
+太牛了	tnl
+太难了	tnl	2
+太累了	tll
+太忙了	tml
+太热了	trl
+太冷了	tcl
+太贵了	tgl
+太快了	tkl
+太慢了	tml	2
+太多了	tdl
+太少了	tsl
+太甜了	ttl
+太辣了	tll	2
+太远了	tyl
+太近了	tjl
+太晚了	twl
+太早了	tzl
+太夸张了	tkzl
+太离谱了	tlpl
+太搞笑了	tgxl
+太可爱了	tkal
+太可怕了	tkpl
+太厉害了	tlhl
+太好看了	thkl
+太好吃了	thcl
+太开心了	tkxl
+太感动了	tgdl
+
+哈哈	hh
+哈哈哈	hhh
+哈哈哈哈	hhhh
+呵呵	hh	2
+嘻嘻	xx	4
+嘿嘿	hh	3
+牛逼	nb
+牛啊	na
+厉害	lh
+厉害了	lhl
+太厉害了	tlhl	2
+666	liuliuliu
+绝了	jl
+绝绝子	jjz
+无语	wy	2
+无语了	wyl
+无所谓	wsw
+无聊	wl	2
+可恶	ke
+尴尬	gg	3
+郁闷	ym	2
+烦死了	fsl
+受不了	sbl
+崩溃	bk	2
+emo	emo
+破防	pf
+裂开	lk
+笑死	xs
+笑死了	xsl
+笑死我了	xswl
+我晕	wy	3
+我去	wq
+我靠	wk
+我天	wt	2
+天哪	tn
+卧槽	wc	2
+妈呀	my
+好家伙	hjh
+离谱	lp	2
+服了	fl
+真的假的	zdjd
+不会吧	bhb
+确定吗	qdm
+认真的吗	rzdm
+真的吗	zdm
+假的吧	jdb
+开玩笑	kwx
+你说呢	nsn
+随便	sb	3
+算了	sl	2
+算了吧	slb
+拉倒	ld	2
+得了	dl	2
+行吧	xb	2
+也行	yx	2
+都行	dx	2
+无所谓	wsw	2
+看你	kn	2
+看情况	kqk
+再说	zs	7
+再看看	zkk
+到时候再说	dshzs
+先这样	xzy
+就这样	jzy
+差不多	cbb
+差不多了	cbbl
+还好	hh	4
+一般	yb
+一般般	ybb
+挺好的	thd
+还可以	hky
+还行	hx	2
+凑合	ch
+将就	jj	5
+过得去	gdq
+蛮好的	mhd
+就那样	jny
+还行吧	hxb
+一言难尽	yynj
+说来话长	slhc
+
+收到	sd
+收到了	sdl
+明白	mb
+明白了	mbl
+了解	lj
+了解了	ljl
+同意	ty
+同意的	tyd
+赞同	zt	3
+支持	zc	3
+没意见	myj
+可以的	kyd	2
+没问题	mwt	2
+好的好的	hdhd
+好好好	hhh	2
+对对对	ddd
+是的是的	sdsd
+行行行	xxx
+嗯嗯	nn	2
+嗯嗯嗯	nnn
+尽快	jk
+已完成	ywc
+在搞了	zgl
+马上好	msh
+马上到	msd
+马上来	msl
+我来了	wll
+快了	kl
+快到了	kdl
+等等我	ddw
+来了来了	llll
+稍等	sd	2
+请稍等	qsd
+我想想	wxx
+我看看	wkk
+我查查	wcc
+我问问	www
+让我想想	rwxx
+我试试	wss
+等我一下	dwyx
+正在做	zzz
+做完了	zwl
+发你了	fnl
+给你了	gnl
+看到了	kdl	2
+回复了	hfl
+搞好了	ghl
+弄好了	nhl
+修好了	xhl
+找到了	zdl	2
+改好了	ghl	2
+
+你好	nh
+您好	nh	2
+早安	za
+晚安	wa	2
+早上好	zsh
+晚上好	wsh
+中午好	zwh
+下午好	xwh
+周末愉快	zmyk
+新年快乐	xnkl
+生日快乐	srkl
+节日快乐	jrkl
+恭喜发财	gxfc
+恭喜	gx	2
+新年好	xnh
+元旦快乐	ydkl
+春节快乐	cjkl
+中秋快乐	zqkl
+情人节快乐	qrjkl
+
+再见	zj	4
+拜拜	bb	4
+拜了	bl	2
+回见	hj	3
+下次见	xcj
+改天见	gtj
+先走了	xzl
+我先走了	wxzl
+我走了	wzl
+先撤	xc
+我撤了	wcl
+回头聊	htl
+回头见	htj
+下次再说	xczs
+有空再聊	ykzl
+先这样吧	xzyb
+就这样吧	jzyb
+
+我觉得	wjd
+我认为	wrw
+我感觉	wgj
+我估计	wgj	2
+我建议	wjy
+我希望	wxw
+我打算	wds
+我准备	wzb
+我需要	wxy
+我想说	wxs
+我的意思是	wdyss
+意思是说	ysss
+换句话说	hjhs
+简单来说	jdls
+坦白说	tbs
+严格来说	ygls
+总的来说	zdls
+一般来说	ybls
+
+比较	bj	3
+非常	fc
+特别	tb	4
+相当	xd	2
+十分	sf	2
+极其	jq
+稍微	sw	2
+有点	yd	3
+有些	yx	3
+太	tai
+最	zui
+更	geng
+挺	ting
+蛮	man
+超	chao
+超级	cj
+格外	gw
+异常	yc	3
+分外	fw
+
+漂亮	pl
+好看	hk
+可爱	ka
+帅	shuai
+美	mei
+酷	ku
+萌	meng
+丑	chou
+胖	pang
+瘦	shou
+高	gao
+矮	ai	4
+聪明	cm	2
+笨	ben
+厉害	lh	2
+垃圾	lj	2
+开心	kx
+难过	ng
+伤心	sx	3
+生气	sq
+着急	zj	6
+紧张	jz
+兴奋	xf	3
+感动	gd
+后悔	hh	5
+失望	sw	3
+满意	my	2
+惊喜	jx
+意外	yw	2
+无奈	wn
+尴尬	gg	4
+害羞	hx	3
+委屈	wq	2
+
+go	go
+Golang	golang
+Hugo	hugo
+goto	goto
+domain	domain
+TODO	todo
+Dota	dota
+main	main
+Amazon	amazon
+NASA	nasa
+gone	gone
+Go程	gocheng
+code	code
+SOHO	soho
+OK	ok
+ok	ok	2

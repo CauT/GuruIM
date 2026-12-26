@@ -78,6 +78,10 @@ public class CandidateWordsCollectionView: UICollectionView {
     gesture.direction = .down
     self.addGestureRecognizer(gesture)
 
+    let longPressGesture = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPressGesture(_:)))
+    longPressGesture.minimumPressDuration = 0.45
+    self.addGestureRecognizer(longPressGesture)
+
     combine()
   }
 
@@ -90,6 +94,32 @@ public class CandidateWordsCollectionView: UICollectionView {
     if candidatesViewState.isCollapse() {
       keyboardContext.candidatesViewState = .expand
     }
+  }
+
+  @objc func handleLongPressGesture(_ gesture: UILongPressGestureRecognizer) {
+    guard gesture.state == .began else { return }
+    let point = gesture.location(in: self)
+    guard let indexPath = indexPathForItem(at: point),
+          let candidate = candidateSuggestion(at: indexPath),
+          let cell = cellForItem(at: indexPath)
+    else { return }
+    guard candidate.index != QuickTextStore.candidateIndex else { return }
+
+    CandidateDeletionConfirmationView.present(
+      from: self,
+      anchorRect: cell.frame,
+      candidate: candidate,
+      onLowerFrequency: { [weak self] in
+        guard let self = self else { return false }
+        self.actionHandler.handle(.press, on: .character(""))
+        return self.rimeContext.lowerCandidateFrequency(candidate)
+      },
+      onDelete: { [weak self] in
+        guard let self = self else { return false }
+        self.actionHandler.handle(.press, on: .character(""))
+        return self.rimeContext.deleteCandidate(candidate)
+      }
+    )
   }
 
   func setupStyle(_ style: CandidateBarStyle) {
@@ -194,12 +224,25 @@ extension CandidateWordsCollectionView: UICollectionViewDelegate {
     // 用于触发反馈
     actionHandler.handle(.press, on: .character(""))
     self.rimeContext.selectCandidate(index: indexPath.item)
+    collapseCandidateBarIfNeeded()
   }
 
   public func collectionView(_ collectionView: UICollectionView, didHighlightItemAt indexPath: IndexPath) {
     if let cell = collectionView.cellForItem(at: indexPath) {
       cell.isHighlighted = true
     }
+  }
+}
+
+private extension CandidateWordsCollectionView {
+  func candidateSuggestion(at indexPath: IndexPath) -> CandidateSuggestion? {
+    guard indexPath.item >= 0, indexPath.item < rimeContext.suggestions.count else { return nil }
+    return rimeContext.suggestions[indexPath.item]
+  }
+
+  func collapseCandidateBarIfNeeded() {
+    guard keyboardContext.candidatesViewState != .collapse else { return }
+    keyboardContext.candidatesViewState = .collapse
   }
 }
 

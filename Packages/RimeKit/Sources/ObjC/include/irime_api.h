@@ -1,4 +1,5 @@
 #import "irime_entity.h"
+#import "irime_logging.h"
 #import <Foundation/Foundation.h>
 
 typedef uintptr_t RimeSessionId;

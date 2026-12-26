@@ -7,6 +7,7 @@
 //
 
 import CoreGraphics
+import HamsterKit
 import UIKit
 
 public extension KeyboardAction {
@@ -21,7 +22,6 @@ public extension KeyboardAction {
     case .backspace: return HamsterUIImage.shared.keyboardBackspace
     case .command: return HamsterUIImage.shared.keyboardCommand
     case .control: return HamsterUIImage.shared.keyboardControl
-    case .dictation: return HamsterUIImage.shared.keyboardDictation
     case .dismissKeyboard: return HamsterUIImage.shared.keyboardDismiss
     case .image(_, let imageName, _): return UIImage(named: imageName)
     case .keyboardType(let type):
@@ -70,6 +70,7 @@ public extension KeyboardAction {
     case .chineseNineGrid(let symbol): return symbol.char
     case .cleanSpellingArea: return "重输"
     case .delimiter: return "分词"
+    case .quickText(let id): return QuickTextStore.shared.entry(id: id)?.title ?? "快捷文本"
     default: return nil
     }
   }

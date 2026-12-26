@@ -112,7 +112,7 @@ public class KeyboardTouchView: NibLessView {
   override public func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
     for touch in touches {
       guard let view = self.touchOnButton[touch] else { continue }
-      self.handleButtonEvent(view, buttonEvent: .release, touch: touch, event: event)
+      self.handleButtonEvent(view, buttonEvent: .cancel, touch: touch, event: event)
       self.touchOnButton[touch] = nil
     }
   }
@@ -157,10 +157,23 @@ public class KeyboardTouchView: NibLessView {
   func findNearestView(_ point: CGPoint) -> UIView? {
     guard bounds.contains(point) else { return nil }
 
+    let adaptiveProfile = adaptiveTouchProfile()
+    if let adaptiveView = findAdaptiveTouchView(point, profile: adaptiveProfile) {
+      return adaptiveView
+    }
+
     var closest: (UIView, CGFloat)?
 
     for anyView in subviews {
       let view = anyView
+      if
+        let adaptiveProfile,
+        let button = view as? KeyboardButton,
+        let isInsideAdaptiveRegion = button.adaptiveTouchContains(point, in: self, profile: adaptiveProfile),
+        !isInsideAdaptiveRegion
+      {
+        continue
+      }
       let distance = view.frame.distance(point)
 
       if closest != nil {

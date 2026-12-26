@@ -174,28 +174,17 @@ public class AutoInsightService {
     let cfg = config
     log.log("开始分析（间隔 \(cfg.intervalMinutes) 分钟内的数据）", tag: "AutoInsight")
 
+    // 剪贴板记录已统一存储在 GURU 中，无需单独加载
     let guruText = loadGURUText(sinceMinutes: cfg.intervalMinutes)
     let guruCount = guruText.components(separatedBy: "\n").filter { !$0.isEmpty }.count
 
-    let (clipboardText, clipboardRefs) = loadClipboardData(sinceMinutes: cfg.intervalMinutes)
-    let clipCount = clipboardText.components(separatedBy: "\n").filter { !$0.isEmpty }.count
-    log.log("剪贴板数据 \(clipCount) 条（监听开关：\(ClipboardMonitorService.shared.isEnabled ? "开" : "关")）", tag: "AutoInsight")
-
-    guard !guruText.isEmpty || !clipboardText.isEmpty else {
-      log.log("无 GURU 及剪贴板数据，跳过本次分析", level: .warn, tag: "AutoInsight")
+    guard !guruText.isEmpty else {
+      log.log("无记录数据，跳过本次分析", level: .warn, tag: "AutoInsight")
       return
     }
-    log.log("GURU \(guruCount) 条 + 剪贴板 \(clipCount) 条，发起两路并发 AI 请求", tag: "AutoInsight")
+    log.log("记录 \(guruCount) 条（含输入和剪贴板），发起两路并发 AI 请求", tag: "AutoInsight")
 
-    // 拼合数据段
-    var dataSections: [String] = []
-    if !guruText.isEmpty {
-      dataSections.append("【输入记录】\n\(guruText)")
-    }
-    if !clipboardText.isEmpty {
-      dataSections.append("【剪贴板内容】\n\(clipboardText)")
-    }
-    let combinedData = dataSections.joined(separator: "\n\n")
+    let combinedData = "【输入与剪贴板记录】\n\(guruText)"
 
     let backgroundSection = cfg.personalBackground.isEmpty
       ? ""
@@ -242,11 +231,10 @@ public class AutoInsightService {
       log.log("事务指导 ✗ \(e.localizedDescription)", level: .error, tag: "AutoInsight")
     }
 
-    let entryCount = guruCount + clipCount
     let insight = AutoInsightResult(
       spiritualContent: spiritual,
       taskContent: task,
-      entriesCount: entryCount
+      entriesCount: guruCount
     )
 
     // 保存结果
@@ -254,17 +242,6 @@ public class AutoInsightService {
     allResults.insert(insight, at: 0)
     results = allResults
     log.log("结果已保存（共 \(allResults.count) 条）", tag: "AutoInsight")
-
-    // 两路均成功时清除已上送的剪贴板条目
-    if spiritualOK && taskOK && !clipboardRefs.isEmpty {
-      let clipService = ClipboardMonitorService.shared
-      for (id, date) in clipboardRefs {
-        clipService.deleteEntry(id: id, for: date)
-      }
-      log.log("剪贴板已清除 \(clipboardRefs.count) 条（分析成功）", tag: "AutoInsight")
-    } else if !clipboardRefs.isEmpty {
-      log.log("剪贴板保留（分析未完全成功）", tag: "AutoInsight")
-    }
 
     // 发送本地通知
     await scheduleNotification()
@@ -292,29 +269,6 @@ public class AutoInsightService {
     }
 
     return lines.joined(separator: "\n")
-  }
-
-  /// 加载剪贴板数据，返回 (文本, [(id, date)]) 用于成功后清除
-  /// 不依赖 isEnabled：只要磁盘有数据就纳入分析
-  private func loadClipboardData(sinceMinutes minutes: Int) -> (text: String, refs: [(UUID, Date)]) {
-    let since = Date().addingTimeInterval(TimeInterval(-minutes * 60))
-    let calendar = Calendar.current
-    var lines: [String] = []
-    var refs: [(UUID, Date)] = []
-
-    var cursor = since
-    while cursor <= Date() {
-      let dayStart = calendar.startOfDay(for: cursor)
-      let entries = ClipboardMonitorService.shared.entries(for: cursor)
-        .filter { $0.timestamp >= since && $0.isMeaningful && $0.contentType != .image }
-      for e in entries {
-        lines.append("[\(e.formattedTime)][\(e.contentType.rawValue)] \(String(e.content.prefix(300)))")
-        refs.append((e.id, dayStart))
-      }
-      guard let next = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
-      cursor = next
-    }
-    return (lines.joined(separator: "\n"), refs)
   }
 
   // MARK: - AI Call

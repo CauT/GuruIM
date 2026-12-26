@@ -21,6 +21,7 @@ public class SettingsRootView: NibLessView {
     let tableView = UITableView(frame: .zero, style: .insetGrouped)
     tableView.register(SettingTableViewCell.self, forCellReuseIdentifier: SettingTableViewCell.identifier)
     tableView.register(ButtonTableViewCell.self, forCellReuseIdentifier: ButtonTableViewCell.identifier)
+    tableView.register(ToggleTableViewCell.self, forCellReuseIdentifier: ToggleTableViewCell.identifier)
     tableView.contentInsetAdjustmentBehavior = .automatic
     tableView.dataSource = self
     tableView.delegate = self
@@ -161,6 +162,15 @@ extension SettingsRootView: UITableViewDelegate {
 }
 
 extension SettingsRootView: UITableViewDataSource {
+  public func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+    let title = settingsViewModel.sections[section].title
+    return title.isEmpty ? nil : title
+  }
+
+  public func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+    settingsViewModel.sections[section].footer
+  }
+
   public func numberOfSections(in tableView: UITableView) -> Int {
     return settingsViewModel.sections.count
   }
@@ -175,6 +185,13 @@ extension SettingsRootView: UITableViewDataSource {
     if settings.type == .button {
       let cell = tableView.dequeueReusableCell(withIdentifier: ButtonTableViewCell.identifier, for: indexPath)
       guard let cell = cell as? ButtonTableViewCell else { return cell }
+      cell.updateWithSettingItem(settings)
+      return cell
+    }
+
+    if settings.type == .toggle {
+      let cell = tableView.dequeueReusableCell(withIdentifier: ToggleTableViewCell.identifier, for: indexPath)
+      guard let cell = cell as? ToggleTableViewCell else { return cell }
       cell.updateWithSettingItem(settings)
       return cell
     }

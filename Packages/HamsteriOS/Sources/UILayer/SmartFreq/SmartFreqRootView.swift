@@ -138,10 +138,15 @@ private struct StatCard: View {
 
 private struct SmartFreqResultRow: View {
   let result: SmartFreqResult
+  @State private var isExpanded = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack {
+        // 写入状态指示
+        Circle()
+          .fill(result.writeSuccess ? Color.green : Color.red)
+          .frame(width: 8, height: 8)
         Text("\(sfDayFormatter.string(from: result.date)) \(sfTimeFormatter.string(from: result.date))")
           .font(.caption.bold())
           .foregroundColor(.secondary)
@@ -174,6 +179,33 @@ private struct SmartFreqResultRow: View {
             .foregroundColor(Color(uiColor: .tertiaryLabel))
         }
       }
+
+      // 展开显示详情
+      if !result.details.isEmpty {
+        Button {
+          withAnimation { isExpanded.toggle() }
+        } label: {
+          HStack(spacing: 4) {
+            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+            Text(isExpanded ? "收起详情" : "查看详情（\(result.details.count) 条）")
+          }
+          .font(.caption2)
+          .foregroundColor(.accentColor)
+        }
+        .buttonStyle(.plain)
+
+        if isExpanded {
+          VStack(alignment: .leading, spacing: 3) {
+            ForEach(Array(result.details.enumerated()), id: \.offset) { _, detail in
+              Text(detail)
+                .font(.caption2.monospaced())
+                .foregroundColor(.secondary)
+            }
+          }
+          .padding(.top, 4)
+          .padding(.leading, 8)
+        }
+      }
     }
     .padding(.vertical, 4)
   }
@@ -185,9 +217,8 @@ public struct SmartFreqSettingsView: View {
   @ObservedObject var viewModel: SmartFreqViewModel
   @Environment(\.dismiss) private var dismiss
 
-  // DEBUG: 5m 选项仅用于测试，上线前移除
   private let intervalOptions: [(String, Int)] = [
-    ("5m", 5), ("12h", 12 * 60), ("24h", 24 * 60), ("48h", 48 * 60), ("72h", 72 * 60)
+    ("1h", 60), ("6h", 6 * 60), ("12h", 12 * 60), ("24h", 24 * 60), ("48h", 48 * 60)
   ]
 
   public var body: some View {

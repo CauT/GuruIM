@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.16)
+project(GuruRimeLua LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 17)
+file(GLOB plugin_sources "${SOURCE_ROOT}/plugin/src/*.cc" "${SOURCE_ROOT}/plugin/src/lib/*.cc" "${SOURCE_ROOT}/plugin/src/lib/*.c")
+file(GLOB lua_sources "${SOURCE_ROOT}/lua/src/*.c")
+list(FILTER lua_sources EXCLUDE REGEX "/lua(c)?[.]c$")
+add_library(GuruRimeLua STATIC ${plugin_sources} ${lua_sources})
+target_compile_definitions(GuruRimeLua PRIVATE GLOG_USE_GLOG_EXPORT LUA_COMPAT_5_3 LUA_USE_IOS)
+target_compile_options(GuruRimeLua PRIVATE "-ffile-prefix-map=${SOURCE_ROOT}=rime-lua")
+target_include_directories(GuruRimeLua PRIVATE
+  "${SOURCE_ROOT}/lua/src" "${SOURCE_ROOT}/rime/src" "${SOURCE_ROOT}/generated"
+  "${SOURCE_ROOT}/opencc/deps/darts-clone" "${SOURCE_ROOT}/opencc/deps/marisa-0.2.6/include"
+  "${BOOST_INCLUDE_DIR}" "${GLOG_INCLUDE_DIR}")

@@ -5,16 +5,20 @@
 //  Created by morse on 14/7/2023.
 //
 
+import Combine
 import HamsterUIKit
 import UIKit
 
 class ToolbarSettingsRootView: NibLessView {
   private let keyboardSettingsViewModel: KeyboardSettingsViewModel
+  private var subscriptions = Set<AnyCancellable>()
 
   let tableView: UITableView = {
     let tableView = UITableView(frame: .zero, style: .insetGrouped)
     tableView.allowsSelection = false
+    tableView.register(SettingTableViewCell.self, forCellReuseIdentifier: SettingTableViewCell.identifier)
     tableView.register(ToggleTableViewCell.self, forCellReuseIdentifier: ToggleTableViewCell.identifier)
+    tableView.register(PullDownMenuCell.self, forCellReuseIdentifier: PullDownMenuCell.identifier)
     tableView.register(StepperTableViewCell.self, forCellReuseIdentifier: StepperTableViewCell.identifier)
     return tableView
   }()
@@ -36,6 +40,13 @@ class ToolbarSettingsRootView: NibLessView {
     addSubview(tableView)
     tableView.dataSource = self
     tableView.delegate = self
+
+    keyboardSettingsViewModel.resetSignPublished
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] _ in
+        self?.tableView.reloadData()
+      }
+      .store(in: &subscriptions)
   }
 
   override func activateViewConstraints() {
@@ -60,10 +71,29 @@ extension ToolbarSettingsRootView: UITableViewDataSource, UITableViewDelegate {
       cell.updateWithSettingItem(setting)
       return cell
     }
-
+    if setting.type == .pullDown {
+      let cell = tableView.dequeueReusableCell(withIdentifier: PullDownMenuCell.identifier, for: indexPath)
+      guard let cell = cell as? PullDownMenuCell else { return cell }
+      cell.updateWithSettingItem(setting)
+      return cell
+    }
+    if setting.type == .navigation || setting.type == .settings {
+      let cell = tableView.dequeueReusableCell(withIdentifier: SettingTableViewCell.identifier, for: indexPath)
+      guard let cell = cell as? SettingTableViewCell else { return cell }
+      cell.updateWithSettingItem(setting)
+      return cell
+    }
     let cell = tableView.dequeueReusableCell(withIdentifier: ToggleTableViewCell.identifier, for: indexPath)
     guard let cell = cell as? ToggleTableViewCell else { return cell }
     cell.updateWithSettingItem(setting)
     return cell
+  }
+
+  func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+    keyboardSettingsViewModel.toolbarSettings[section].title
+  }
+
+  func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+    keyboardSettingsViewModel.toolbarSettings[section].footer
   }
 }

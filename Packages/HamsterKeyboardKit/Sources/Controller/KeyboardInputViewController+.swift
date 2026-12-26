@@ -32,7 +32,9 @@ public extension KeyboardInputViewController {
     // self.appSettings.keyboardStatus = .switchInputSchema
 //      break
     case .newLine:
-      self.textDocumentProxy.insertText("\r")
+      if !self.tryInsertCodeAwareNewline() {
+        self.textDocumentProxy.insertText("\r")
+      }
     case .clearSpellingArea:
       self.rimeContext.reset()
 //    case .selectColorSchema:
@@ -71,6 +73,20 @@ public extension KeyboardInputViewController {
       self.sendKeys(keys)
     case .dismissKeyboard:
       self.dismissKeyboard()
+    case .toggleEnglishLearning:
+      let enabled = EnglishWordFrequencyStore.shared.toggleLearning()
+      Logger.statistics.info("English learning toggled: \(enabled)")
+    case .clearEnglishWordFrequency:
+      EnglishWordFrequencyStore.shared.clearAll()
+      Logger.statistics.info("English learning dictionary cleared")
+    case .exportEnglishWordFrequency:
+      let exported = EnglishWordFrequencyStore.shared.exportAsText()
+      UIPasteboard.general.string = exported
+      if let fileURL = EnglishWordFrequencyStore.shared.exportToSharedSupportFile() {
+        Logger.statistics.info("English learning dictionary exported: \(fileURL.path)")
+      } else {
+        Logger.statistics.warning("English learning dictionary exported to pasteboard only")
+      }
     default:
       break
     }
@@ -193,7 +209,9 @@ public extension KeyboardInputViewController {
   func tryHandleSpecificCode(_ code: Int32) {
     switch code {
     case XK_Return:
-      self.textDocumentProxy.insertText(.newline)
+      if !self.tryInsertCodeAwareNewline() {
+        self.textDocumentProxy.insertText(.newline)
+      }
     case XK_BackSpace:
       let beforeInput = self.textDocumentProxy.documentContextBeforeInput ?? ""
       let afterInput = self.textDocumentProxy.documentContextAfterInput ?? ""
@@ -212,5 +230,26 @@ public extension KeyboardInputViewController {
     default:
       break
     }
+  }
+
+  /// 代码场景下回车自动缩进
+  func tryInsertCodeAwareNewline() -> Bool {
+    guard keyboardContext.keyboardType.isAlphabetic else { return false }
+    let before = textDocumentProxy.documentContextBeforeInput ?? ""
+    guard before.contains("\n"),
+          before.range(of: #"[{}\[\]();=<>]"#, options: .regularExpression) != nil
+    else { return false }
+
+    let currentLine = before.components(separatedBy: .newlines).last ?? ""
+    let leadingSpaces = currentLine.prefix { $0 == " " || $0 == "\t" }
+    let trimmedLine = currentLine.trimmingCharacters(in: .whitespaces)
+
+    var indent = String(leadingSpaces)
+    if trimmedLine.hasSuffix("{") || trimmedLine.hasSuffix(":") || trimmedLine.hasSuffix("(") || trimmedLine.hasSuffix("[") {
+      indent += "  "
+    }
+    self.textDocumentProxy.insertText("\n" + indent)
+    self.guruAppendText("\n" + indent)
+    return true
   }
 }

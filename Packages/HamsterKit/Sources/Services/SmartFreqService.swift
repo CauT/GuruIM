@@ -19,19 +19,20 @@ public class SmartFreqService {
 
 ## 输出格式（严格遵守，每行一条，用 Tab 分隔）
 
-频率调整：
-FREQ\tboost|demote\t全拼编码\t词语
+频率调整（只需要词语，不需要编码）：
+FREQ\tboost\t词语
+FREQ\tdemote\t词语
 
-新词添加（用户反复输入但标准词库可能没有的词/短语）：
+新词添加（用户反复输入但标准词库可能没有的词/短语，需要全拼编码）：
 NEW\t全拼编码\t词语
 
 ## 规则
 
 1. boost = 该词在用户输入中高频出现，应提升到候选前列
-2. demote = 该编码下有更常用的词被排挤，降低干扰词优先级
-3. 全拼编码 = 声母韵母连写无空格（如"你好"→"nihao"，"世界"→"shijie"）
+2. demote = 该词干扰了用户常用词的输入，应降低优先级
+3. 新词的全拼编码 = 声母韵母连写无空格（如"你好"→"nihao"，"世界"→"shijie"）
 4. 只输出有明确依据的调整，不猜测
-5. 新词仅限用户多次输入的非标准词汇/缩写/网络用语
+5. 新词仅限用户多次输入的非标准词汇/缩写/网络用语/人名/专有名词
 6. 单次最多 50 条规则
 7. 不要输出任何其他文本，只输出规则行
 
@@ -137,10 +138,39 @@ NEW\t全拼编码\t词语
   }
 
   public func runIfNeeded() async {
-    guard shouldRun else { return }
-    var cfg = config
-    cfg.lastRunDate = Date()
-    config = cfg
+    let log = LogService.shared
+    let cfg = config
+    guard cfg.isEnabled else {
+      log.log("跳过：未启用智能调频", tag: "SmartFreq")
+      return
+    }
+    let provider = AIService.shared.selectedProvider
+    guard !AIService.shared.apiKey(for: provider).isEmpty else {
+      log.log("跳过：\(provider.rawValue) API Key 未配置", level: .warn, tag: "SmartFreq")
+      return
+    }
+    if cfg.monthlyTokenBudget > 0 {
+      let currentMonth = Self.monthString(for: Date())
+      if cfg.budgetMonth == currentMonth && cfg.monthlyTokensUsed >= cfg.monthlyTokenBudget {
+        log.log("跳过：月度 Token 预算已用完（\(cfg.monthlyTokensUsed)/\(cfg.monthlyTokenBudget)）", level: .warn, tag: "SmartFreq")
+        return
+      }
+    }
+    if let lastRun = cfg.lastRunDate {
+      let elapsed = Date().timeIntervalSince(lastRun)
+      let minInterval = TimeInterval(cfg.intervalMinutes * 60)
+      guard elapsed >= minInterval else {
+        let remaining = Int((minInterval - elapsed) / 60)
+        log.log("跳过：距上次运行仅 \(Int(elapsed / 60)) 分钟，还需等待 \(remaining) 分钟", tag: "SmartFreq")
+        return
+      }
+    }
+
+    // 立即更新 lastRunDate，防止并发重入
+    var updatedCfg = cfg
+    updatedCfg.lastRunDate = Date()
+    config = updatedCfg
+    log.log("开始执行智能调频分析（间隔 \(cfg.intervalMinutes) 分钟）", tag: "SmartFreq")
 
     await run()
   }
@@ -148,12 +178,26 @@ NEW\t全拼编码\t词语
   // MARK: - Core Analysis
 
   private func run() async {
+    let log = LogService.shared
     let cfg = config
+
+    // 一次性清理旧格式规则（全拼编码的 3 字段 rules 和全拼 phrases）
+    let migrationKey = "smart_freq_v2_migrated"
+    if defaults?.bool(forKey: migrationKey) != true {
+      log.log("清理旧格式规则文件（全拼→双拼迁移）", tag: "SmartFreq")
+      try? "".write(to: Self.rulesFileURL, atomically: true, encoding: .utf8)
+      try? "".write(to: Self.phrasesFileURL, atomically: true, encoding: .utf8)
+      defaults?.set(true, forKey: migrationKey)
+    }
+
     let guruText = loadGURUText(sinceMinutes: cfg.intervalMinutes)
     guard !guruText.isEmpty else {
-      logger.info("SmartFreq: no GURU data in the past \(cfg.intervalMinutes)min, skipping")
+      log.log("无 GURU 数据（过去 \(cfg.intervalMinutes) 分钟），跳过", level: .warn, tag: "SmartFreq")
       return
     }
+
+    let entryCount = guruText.components(separatedBy: "\n").filter { !$0.isEmpty }.count
+    log.log("加载 GURU 记录 \(entryCount) 条，发起 AI 分析请求", tag: "SmartFreq")
 
     let prompt = Self.defaultPrompt
       .replacingOccurrences(of: "{data}", with: guruText)
@@ -162,27 +206,73 @@ NEW\t全拼编码\t词语
 
     guard case .success(let (response, usage)) = result else {
       if case .failure(let error) = result {
-        logger.error("SmartFreq: AI call failed: \(error.localizedDescription)")
+        log.log("AI 调用失败：\(error.localizedDescription)", level: .error, tag: "SmartFreq")
+        // 保存失败结果
+        let failResult = SmartFreqResult(
+          entriesCount: entryCount, boostCount: 0, demoteCount: 0,
+          newPhraseCount: 0, tokensUsed: 0,
+          details: ["AI 调用失败：\(error.localizedDescription)"], writeSuccess: false
+        )
+        var allResults = results
+        allResults.insert(failResult, at: 0)
+        results = allResults
       }
       return
     }
 
+    let tokensUsed = usage?.totalTokens ?? 0
+    log.log("AI 返回成功，消耗 Token: \(tokensUsed)", tag: "SmartFreq")
+
     let (freqRules, newPhrases) = parseRules(response)
 
-    // 合并写入文件
-    mergeFreqRules(freqRules)
-    mergeNewPhrases(newPhrases)
+    // 构建详情日志
+    var details: [String] = []
+    if freqRules.isEmpty && newPhrases.isEmpty {
+      let msg = "AI 未返回有效规则（解析结果为空）"
+      log.log(msg, level: .warn, tag: "SmartFreq")
+      details.append(msg)
+    }
+    for rule in freqRules {
+      let line = "[\(rule.action)] \(rule.word)"
+      details.append(line)
+    }
+    for phrase in newPhrases {
+      let line = "[新词] \(phrase.fullPinyin) → \(phrase.code)(双拼) → \(phrase.word)"
+      details.append(line)
+    }
 
-    let entryCount = guruText.components(separatedBy: "\n").filter { !$0.isEmpty }.count
-    let tokensUsed = usage?.totalTokens ?? 0
+    // 合并写入文件
+    let rulesOK = mergeFreqRules(freqRules)
+    let phrasesOK = mergeNewPhrases(newPhrases)
+    let writeSuccess = rulesOK && phrasesOK
+
+    if writeSuccess {
+      log.log("规则文件写入成功（rules: \(Self.rulesFileURL.path), phrases: \(Self.phrasesFileURL.path)）", tag: "SmartFreq")
+    } else {
+      log.log("规则文件写入失败！rules=\(rulesOK) phrases=\(phrasesOK)", level: .error, tag: "SmartFreq")
+      details.append("文件写入失败：rules=\(rulesOK), phrases=\(phrasesOK)")
+    }
+
+    // 验证文件内容
+    let rulesContent = try? String(contentsOf: Self.rulesFileURL, encoding: .utf8)
+    let phrasesContent = try? String(contentsOf: Self.phrasesFileURL, encoding: .utf8)
+    let rulesLineCount = rulesContent?.components(separatedBy: "\n").filter { !$0.isEmpty }.count ?? 0
+    let phrasesLineCount = phrasesContent?.components(separatedBy: "\n").filter { !$0.isEmpty }.count ?? 0
+    log.log("规则文件验证：rules.txt \(rulesLineCount) 行，phrases.txt \(phrasesLineCount) 行", tag: "SmartFreq")
+    details.append("文件状态：rules.txt \(rulesLineCount) 行，phrases.txt \(phrasesLineCount) 行")
+
+    let boostCount = freqRules.filter { $0.action == "boost" }.count
+    let demoteCount = freqRules.filter { $0.action == "demote" }.count
 
     // 保存分析结果
     let analysisResult = SmartFreqResult(
       entriesCount: entryCount,
-      boostCount: freqRules.filter { $0.action == "boost" }.count,
-      demoteCount: freqRules.filter { $0.action == "demote" }.count,
+      boostCount: boostCount,
+      demoteCount: demoteCount,
       newPhraseCount: newPhrases.count,
-      tokensUsed: tokensUsed
+      tokensUsed: tokensUsed,
+      details: details,
+      writeSuccess: writeSuccess
     )
     var allResults = results
     allResults.insert(analysisResult, at: 0)
@@ -191,13 +281,15 @@ NEW\t全拼编码\t词语
     // 更新 Token 用量
     updateTokenUsage(tokensUsed)
 
-    logger.info("SmartFreq: done. boost=\(analysisResult.boostCount) demote=\(analysisResult.demoteCount) new=\(analysisResult.newPhraseCount) tokens=\(tokensUsed)")
+    log.log("完成：boost=\(boostCount) demote=\(demoteCount) new=\(newPhrases.count) tokens=\(tokensUsed) 写入=\(writeSuccess ? "✓" : "✗")", tag: "SmartFreq")
   }
 
   // MARK: - Data Loading
 
   private func loadGURUText(sinceMinutes minutes: Int) -> String {
-    let since = Date().addingTimeInterval(TimeInterval(-minutes * 60))
+    // 数据窗口至少 24 小时，避免短间隔下样本不足
+    let effectiveMinutes = max(minutes, 24 * 60)
+    let since = Date().addingTimeInterval(TimeInterval(-effectiveMinutes * 60))
     let calendar = Calendar.current
     var lines: [String] = []
 
@@ -231,16 +323,17 @@ NEW\t全拼编码\t词语
 
   struct FreqRule {
     let action: String  // "boost" or "demote"
-    let code: String
     let word: String
   }
 
   struct NewPhrase {
-    let code: String
+    let code: String    // 小鹤双拼编码（由全拼转换而来）
     let word: String
+    let fullPinyin: String  // 原始全拼（用于日志）
   }
 
   func parseRules(_ response: String) -> ([FreqRule], [NewPhrase]) {
+    let log = LogService.shared
     var freqRules: [FreqRule] = []
     var newPhrases: [NewPhrase] = []
 
@@ -250,18 +343,24 @@ NEW\t全拼编码\t词语
 
       let parts = trimmed.components(separatedBy: "\t")
 
-      if parts.count >= 4 && parts[0] == "FREQ" {
+      if parts[0] == "FREQ" && parts.count >= 3 {
         let action = parts[1].lowercased()
         guard action == "boost" || action == "demote" else { continue }
-        let code = parts[2].lowercased().trimmingCharacters(in: .whitespaces)
-        let word = parts[3].trimmingCharacters(in: .whitespaces)
-        guard !code.isEmpty && !word.isEmpty else { continue }
-        freqRules.append(FreqRule(action: action, code: code, word: word))
+        // 新格式: FREQ\taction\t词语 (3字段)
+        // 旧格式: FREQ\taction\tcode\t词语 (4字段) — 取最后一个字段作为词语
+        let word = parts[parts.count - 1].trimmingCharacters(in: .whitespaces)
+        guard !word.isEmpty else { continue }
+        freqRules.append(FreqRule(action: action, word: word))
       } else if parts.count >= 3 && parts[0] == "NEW" {
-        let code = parts[1].lowercased().trimmingCharacters(in: .whitespaces)
+        let fullPinyin = parts[1].lowercased().trimmingCharacters(in: .whitespaces)
         let word = parts[2].trimmingCharacters(in: .whitespaces)
-        guard !code.isEmpty && !word.isEmpty else { continue }
-        newPhrases.append(NewPhrase(code: code, word: word))
+        guard !fullPinyin.isEmpty && !word.isEmpty else { continue }
+        // 全拼 → 小鹤双拼编码转换
+        if let flypyCode = FlypyConverter.convert(fullPinyin) {
+          newPhrases.append(NewPhrase(code: flypyCode, word: word, fullPinyin: fullPinyin))
+        } else {
+          log.log("全拼转双拼失败，跳过该词条", level: .warn, tag: "SmartFreq")
+        }
       }
     }
 
@@ -270,43 +369,67 @@ NEW\t全拼编码\t词语
 
   // MARK: - Write Rules
 
-  func mergeFreqRules(_ rules: [FreqRule]) {
-    guard !rules.isEmpty else { return }
+  @discardableResult
+  func mergeFreqRules(_ rules: [FreqRule]) -> Bool {
+    guard !rules.isEmpty else { return true }
+    let log = LogService.shared
     let url = Self.rulesFileURL
 
     // 读取现有规则，合并去重
     var existing = loadExistingLines(from: url)
     var existingSet = Set(existing)
+    var newCount = 0
 
     for rule in rules {
-      let line = "\(rule.action)\t\(rule.code)\t\(rule.word)"
+      let line = "\(rule.action)\t\(rule.word)"
       if !existingSet.contains(line) {
         existing.append(line)
         existingSet.insert(line)
+        newCount += 1
       }
     }
 
+    log.log("合并调频规则：\(rules.count) 条输入，\(newCount) 条新增，总计 \(existing.count) 条", tag: "SmartFreq")
+
     let content = existing.joined(separator: "\n") + "\n"
-    try? content.write(to: url, atomically: true, encoding: .utf8)
+    do {
+      try content.write(to: url, atomically: true, encoding: .utf8)
+      return true
+    } catch {
+      log.log("写入 rules 文件失败：\(error.localizedDescription)，路径：\(url.path)", level: .error, tag: "SmartFreq")
+      return false
+    }
   }
 
-  func mergeNewPhrases(_ phrases: [NewPhrase]) {
-    guard !phrases.isEmpty else { return }
+  @discardableResult
+  func mergeNewPhrases(_ phrases: [NewPhrase]) -> Bool {
+    guard !phrases.isEmpty else { return true }
+    let log = LogService.shared
     let url = Self.phrasesFileURL
 
     var existing = loadExistingLines(from: url)
     var existingSet = Set(existing)
+    var newCount = 0
 
     for phrase in phrases {
       let line = "\(phrase.code)\t\(phrase.word)"
       if !existingSet.contains(line) {
         existing.append(line)
         existingSet.insert(line)
+        newCount += 1
       }
     }
 
+    log.log("合并新词规则：\(phrases.count) 条输入，\(newCount) 条新增，总计 \(existing.count) 条", tag: "SmartFreq")
+
     let content = existing.joined(separator: "\n") + "\n"
-    try? content.write(to: url, atomically: true, encoding: .utf8)
+    do {
+      try content.write(to: url, atomically: true, encoding: .utf8)
+      return true
+    } catch {
+      log.log("写入 phrases 文件失败：\(error.localizedDescription)，路径：\(url.path)", level: .error, tag: "SmartFreq")
+      return false
+    }
   }
 
   func loadExistingLines(from url: URL) -> [String] {

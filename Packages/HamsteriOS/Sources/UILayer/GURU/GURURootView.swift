@@ -12,9 +12,6 @@ struct GURURootView: View {
   @State private var showingPromptEditor = false
   @State private var editingPrompt: AIPrompt?
   @State private var selectedPrompt: AIPrompt?
-  @State private var includeGURU = true
-  @State private var includeClipboard = true
-  @State private var showClearClipboardAlert = false
 
   var body: some View {
     List {
@@ -56,6 +53,7 @@ struct GURURootView: View {
         Section {
           uploadButton
           exportButton
+          exportCorrectionsButton
           deleteSelectedButton
         } header: {
           Text("iCloud 操作")
@@ -68,13 +66,11 @@ struct GURURootView: View {
       // AI 分析
       aiSection
 
-      // 剪贴板监听
+      // 剪贴板监听开关
       clipboardSection
 
-      // 最近剪贴板记录
-      if viewModel.clipboardEnabled && !viewModel.clipboardPreviewEntries.isEmpty {
-        clipboardPreviewSection
-      }
+      // 来源 App 映射管理
+      sourceAppMappingSection
 
       // 状态消息
       if !viewModel.statusMessage.isEmpty {
@@ -94,7 +90,19 @@ struct GURURootView: View {
     }
     .navigationTitle("Now Guru")
     .sheet(isPresented: $showingPreview) { previewSheet }
-    .sheet(isPresented: $showingAIChat) { aiChatSheet }
+    .sheet(isPresented: $showingAIChat) {
+      NavigationView {
+        AIChatView(viewModel: viewModel, prompt: selectedPrompt)
+          .navigationTitle(selectedPrompt?.name ?? "AI 分析")
+          .navigationBarTitleDisplayMode(.inline)
+          .toolbar {
+            ToolbarItem(placement: .topBarLeading) { Button("关闭") { showingAIChat = false } }
+            ToolbarItem(placement: .topBarTrailing) {
+              Button("清空") { viewModel.clearAIConversation() }
+            }
+          }
+      }
+    }
     .sheet(isPresented: $showingAISettings) { aiSettingsSheet }
     .sheet(isPresented: $showingPromptEditor) {
       if let prompt = editingPrompt {
@@ -113,13 +121,10 @@ struct GURURootView: View {
     } message: {
       Text("删除已选 \(viewModel.selectedDates.count) 天的本地记录？iCloud 中的数据不受影响。")
     }
-    .alert("清空剪贴板", isPresented: $showClearClipboardAlert) {
-      Button("清空", role: .destructive) { viewModel.clearAllClipboardEntries() }
-      Button("取消", role: .cancel) {}
-    } message: {
-      Text("删除所有剪贴板记录？此操作不可恢复。")
+    .onAppear {
+      viewModel.migrateClipboardEntries()
+      viewModel.reload()
     }
-    .onAppear { viewModel.reload() }
   }
 
   // MARK: - Stats
@@ -130,6 +135,10 @@ struct GURURootView: View {
         Label("\(viewModel.totalEntryCount) 条记录", systemImage: "doc.text")
         Spacer()
         Label(viewModel.storageSize, systemImage: "internaldrive").foregroundColor(.secondary)
+      }
+      HStack {
+        Label("\(viewModel.correctionEntryCount) 条纠错", systemImage: "arrow.uturn.backward.circle")
+        Spacer()
       }
       HStack {
         Label("\(viewModel.availableDates.count) 天", systemImage: "calendar")
@@ -192,6 +201,22 @@ struct GURURootView: View {
       HStack {
         Image(systemName: "square.and.arrow.up")
         Text("导出为 Markdown（供 AI 分析）")
+      }
+    }
+    .disabled(viewModel.selectedDates.isEmpty)
+  }
+
+  var exportCorrectionsButton: some View {
+    Button {
+      guard let url = viewModel.exportCorrectionsFileURL() else { return }
+      let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+      UIApplication.shared.connectedScenes
+        .compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+        .first { $0.isKeyWindow }?.rootViewController?.present(vc, animated: true)
+    } label: {
+      HStack {
+        Image(systemName: "chart.xyaxis.line")
+        Text("导出纠错记录 CSV")
       }
     }
     .disabled(viewModel.selectedDates.isEmpty)
@@ -304,50 +329,34 @@ struct GURURootView: View {
       Toggle(isOn: Binding(get: { viewModel.clipboardEnabled }, set: { viewModel.toggleClipboardMonitor($0) })) {
         Label("剪贴板监听", systemImage: "clipboard")
       }
-      if viewModel.clipboardEnabled {
-        HStack {
-          Label("已记录", systemImage: "doc.on.clipboard")
-          Spacer()
-          Text("\(viewModel.clipboardEntryCount) 条").foregroundColor(.secondary)
-        }
-        .font(.subheadline)
-
-        if viewModel.clipboardEntryCount > 0 {
-          Button(role: .destructive) { showClearClipboardAlert = true } label: {
-            Label("清空剪贴板记录", systemImage: "trash")
-          }
-        }
-      }
     } header: {
       Text("剪贴板")
     } footer: {
-      Text("开启后，每次使用咕噜输入法时将自动记录剪贴板新增内容（文字、图片、Emoji），含时间戳与类型标注。")
+      Text("开启后，每次使用咕噜输入法时将自动记录剪贴板新增内容（文字、图片、Emoji）。剪贴板记录与输入记录统一存储，一起导出和删除。")
         .font(.caption)
     }
   }
 
-  var clipboardPreviewSection: some View {
+  // MARK: - Source App Mapping
+
+  var sourceAppMappingSection: some View {
     Section {
-      ForEach(viewModel.clipboardPreviewEntries) { entry in
-        VStack(alignment: .leading, spacing: 3) {
-          HStack {
-            Text(entry.formattedTime).font(.caption2).foregroundColor(.secondary)
-            Text("·").font(.caption2).foregroundColor(.secondary)
-            Text("[剪贴板/\(entry.contentType.rawValue)]").font(.caption2).foregroundColor(.accentColor)
-          }
-          Text(entry.preview).font(.caption).lineLimit(2)
-        }
-        .padding(.vertical, 2)
-        .swipeActions(edge: .trailing) {
-          Button(role: .destructive) {
-            viewModel.deleteClipboardEntry(id: entry.id)
-          } label: {
-            Label("删除", systemImage: "trash")
-          }
+      NavigationLink {
+        SourceAppMappingSettingsView()
+      } label: {
+        HStack {
+          Label("App 映射管理", systemImage: "list.bullet.rectangle")
+          Spacer()
+          Text("\(SourceAppMappingService.shared.mappings().count) 条")
+            .font(.caption)
+            .foregroundColor(.secondary)
         }
       }
     } header: {
-      Text("最近剪贴板（今日）")
+      Text("来源 App")
+    } footer: {
+      Text("管理缩写与 App 全称映射（新增/删除）。键盘候选栏会自动使用这里的映射。")
+        .font(.caption)
     }
   }
 
@@ -390,22 +399,6 @@ struct GURURootView: View {
     }
   }
 
-  // MARK: - AI Chat Sheet
-
-  var aiChatSheet: some View {
-    NavigationView {
-      AIChatView(viewModel: viewModel, prompt: selectedPrompt, includeGURU: includeGURU, includeClipboard: includeClipboard)
-        .navigationTitle(selectedPrompt?.name ?? "AI 分析")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-          ToolbarItem(placement: .topBarLeading) { Button("关闭") { showingAIChat = false } }
-          ToolbarItem(placement: .topBarTrailing) {
-            Button("清空") { viewModel.clearAIConversation() }
-          }
-        }
-    }
-  }
-
   // MARK: - AI Settings Sheet
 
   var aiSettingsSheet: some View {
@@ -444,13 +437,110 @@ struct GURURootView: View {
   }
 }
 
+// MARK: - Source App Mapping Settings
+
+private struct SourceAppMappingSettingsView: View {
+  @State private var mappings: [SourceAppMapping] = []
+  @State private var showingAddSheet = false
+
+  var body: some View {
+    List {
+      Section {
+        if mappings.isEmpty {
+          Text("暂无映射")
+            .foregroundColor(.secondary)
+        } else {
+          ForEach(mappings.indices, id: \.self) { index in
+            HStack {
+              Text(mappings[index].short)
+                .font(.body)
+              Spacer()
+              Text(mappings[index].full)
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+            }
+          }
+          .onDelete(perform: deleteMappings)
+        }
+      } header: {
+        Text("缩写 -> 全称")
+      } footer: {
+        Text("左滑可删除映射。")
+      }
+    }
+    .navigationTitle("App 映射管理")
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) {
+        Button {
+          showingAddSheet = true
+        } label: {
+          Image(systemName: "plus")
+        }
+      }
+    }
+    .sheet(isPresented: $showingAddSheet) {
+      SourceAppMappingAddSheet {
+        reloadMappings()
+      }
+    }
+    .onAppear {
+      reloadMappings()
+    }
+  }
+
+  private func reloadMappings() {
+    mappings = SourceAppMappingService.shared.mappings()
+  }
+
+  private func deleteMappings(at offsets: IndexSet) {
+    var current = SourceAppMappingService.shared.mappings()
+    current.remove(atOffsets: offsets)
+    SourceAppMappingService.shared.saveMappings(current)
+    reloadMappings()
+  }
+}
+
+private struct SourceAppMappingAddSheet: View {
+  @Environment(\.dismiss) private var dismiss
+  @State private var short = ""
+  @State private var full = ""
+  let onSaved: () -> Void
+
+  var body: some View {
+    NavigationView {
+      Form {
+        Section("新增映射") {
+          TextField("缩写，如：tg", text: $short)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+          TextField("全称，如：Telegram", text: $full)
+        }
+      }
+      .navigationTitle("新增映射")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .topBarLeading) {
+          Button("取消") { dismiss() }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+          Button("保存") {
+            SourceAppMappingService.shared.addMapping(short: short, full: full)
+            onSaved()
+            dismiss()
+          }
+          .disabled(short.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            full.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+      }
+    }
+  }
+}
+
 // MARK: - AI Chat View
 
 private struct AIChatView: View {
   @ObservedObject var viewModel: GURUViewModel
   let prompt: AIPrompt?
-  let includeGURU: Bool
-  let includeClipboard: Bool
 
   @State private var inputText = ""
   @State private var hasSentInitialPrompt = false
@@ -488,23 +578,19 @@ private struct AIChatView: View {
 
       Divider()
 
-      // 包含数据选项（仅首次）
+      // 发送分析按钮（仅首次）
       if !hasSentInitialPrompt {
         HStack {
-          Toggle("GURU记录", isOn: .constant(includeGURU)).labelsHidden()
-          Text("含 GURU 记录").font(.caption2)
           Spacer()
-          Toggle("剪贴板", isOn: .constant(includeClipboard)).labelsHidden()
-          Text("含剪贴板").font(.caption2)
-          Spacer()
-          Button("发送分析") {
+          Button("发送分析（含输入记录和剪贴板）") {
             if let p = prompt {
-              viewModel.sendAIQuery(prompt: p, includeGURU: includeGURU, includeClipboard: includeClipboard)
+              viewModel.sendAIQuery(prompt: p)
             }
             hasSentInitialPrompt = true
           }
           .buttonStyle(.borderedProminent)
           .disabled(viewModel.aiIsLoading)
+          Spacer()
         }
         .padding(.horizontal)
         .padding(.vertical, 8)

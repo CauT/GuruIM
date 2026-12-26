@@ -13,12 +13,14 @@ general:
 toolbar:
   # 是否开启工具栏
   enableToolbar: true
-  # 显示键盘 icon 按钮
-  displayAppIconButton: false
+  # 键盘弹起时选择归属 App
+  displaySourceAppButton: true
+  # 兼容旧版本键盘 icon 按钮配置
+  displayAppIconButton: true
   # 显示键盘 dissmiss 按钮
   displayKeyboardDismissButton: false
   # 工具栏总高度
-  heightOfToolbar: 50
+  heightOfToolbar: 56
   # 拼写区高度(剩余高度由候选文字占用)
   heightOfCodingArea: 10
   # 拼写区字体大小

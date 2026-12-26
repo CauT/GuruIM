@@ -58,7 +58,7 @@ public extension KeyboardButton {
         // 判断手势区域是否超出当前 bounds
         let currentPoint = touch.location(in: self)
         if bounds.contains(currentPoint) {
-          handleReleaseInside()
+          handleReleaseInside(currentPoint)
         } else {
           handleReleaseOutside(currentPoint)
         }
@@ -145,21 +145,20 @@ public extension KeyboardButton {
     dragAction(start: startLocation, current: currentPoint)
   }
 
-  func handleReleaseInside() {
+  func handleReleaseInside(_ currentPoint: CGPoint) {
     updateShouldApplyReleaseAction()
     guard shouldApplyReleaseAction else { return }
-    Logger.statistics.debug("inside release")
+    recordTypingCorrectionKeyTap(at: currentPoint)
     releaseAction()
   }
 
   func handleReleaseOutside(_ currentPoint: CGPoint) {
     guard shouldApplyReleaseOutsize(for: currentPoint) else { return }
-    handleReleaseInside()
+    handleReleaseInside(currentPoint)
   }
 
   // TODO: 手势结束处理
   func endAction() {
-    Logger.statistics.debug("tryHandleRelease endAction()")
     calloutContext.action.endDragGesture()
     calloutContext.input.resetWithDelay()
     calloutContext.action.reset()
@@ -184,24 +183,20 @@ public extension KeyboardButton {
   }
 
   func pressAction() {
-    Logger.statistics.debug("pressAction()")
     actionHandler.handle(.press, on: item.action)
   }
 
   func doubleTapAction() {
-    Logger.statistics.debug("doubleTapAction()")
     actionHandler.handle(.doubleTap, on: item.action)
   }
 
   func longPressAction() {
-    // 空格长按不需要应用 release
     shouldApplyReleaseAction = shouldApplyReleaseAction && item.action != .space
-    Logger.statistics.debug("longPressAction()")
     actionHandler.handle(.longPress, on: item.action)
   }
 
   func releaseAction() {
-    Logger.statistics.debug("releaseAction()")
+    dismissClipboardSourcePromptIfNeeded(for: item.key?.action ?? item.action)
     if let key = item.key {
       actionHandler.handle(.release, on: key)
     } else {
@@ -209,23 +204,98 @@ public extension KeyboardButton {
     }
   }
 
+  func dismissClipboardSourcePromptIfNeeded(for action: KeyboardAction) {
+    guard actionShouldDismissClipboardSourcePrompt(action) else { return }
+    guard keyboardContext.isClipboardSourceEditorVisible ||
+          keyboardContext.shouldShowClipboardSourceConfirmPrompt else { return }
+    keyboardContext.isClipboardSourceEditorVisible = false
+    keyboardContext.shouldShowClipboardSourceConfirmPrompt = false
+    keyboardContext.didDismissClipboardSourcePromptInSession = true
+  }
+
+  func actionShouldDismissClipboardSourcePrompt(_ action: KeyboardAction) -> Bool {
+    switch action {
+    case .character(let text), .characterOfDark(let text), .characterMargin(let text):
+      return !text.isEmpty
+    case .emoji, .quickText, .space, .symbol, .symbolOfDark, .chineseNineGrid, .delimiter, .tab:
+      return true
+    default:
+      return false
+    }
+  }
+
+  func recordTypingCorrectionKeyTap(at point: CGPoint) {
+    guard HamsterConstants.isTypingCorrectionCollectionEnabled else { return }
+    guard let key = typingCorrectionTraceKey else { return }
+    guard let coordinateView = superview else { return }
+
+    let visibleKeyRect = buttonContentView.frame
+    let keyboardPoint = coordinateView.convert(point, from: self)
+    let keyboardKeyRect = coordinateView.convert(visibleKeyRect, from: self)
+    let localX = point.x - visibleKeyRect.minX
+    let localY = point.y - visibleKeyRect.minY
+    let normalizedX = visibleKeyRect.width > 0 ? localX / visibleKeyRect.width : 0
+    let normalizedY = visibleKeyRect.height > 0 ? localY / visibleKeyRect.height : 0
+
+    keyboardContext.appendTypingCorrectionKeyTap(TypingCorrectionKeyTap(
+      key: key,
+      label: typingCorrectionTraceLabel,
+      action: typingCorrectionTraceAction,
+      row: row,
+      column: column,
+      localX: Double(localX),
+      localY: Double(localY),
+      keyboardX: Double(keyboardPoint.x),
+      keyboardY: Double(keyboardPoint.y),
+      normalizedX: Double(normalizedX),
+      normalizedY: Double(normalizedY),
+      keyRectX: Double(keyboardKeyRect.minX),
+      keyRectY: Double(keyboardKeyRect.minY),
+      keyRectWidth: Double(keyboardKeyRect.width),
+      keyRectHeight: Double(keyboardKeyRect.height)
+    ))
+  }
+
   func repeatAction() {
-    Logger.statistics.debug("repeatAction()")
     actionHandler.handle(.repeatPress, on: item.action)
   }
 
   func dragAction(start: CGPoint, current: CGPoint) {
-    Logger.statistics.debug("dragAction()")
     actionHandler.handleDrag(on: item.action, from: start, to: current)
   }
 
   func swipeAction(direction: SwipeDirection) {
-    Logger.statistics.debug("swipeAction(), direction: \(direction.debugDescription)")
     switch direction {
     case .up:
-      // 删除键上滑：删除整行
+      // 删除键上滑：优先清空组字区，其次处理英文直输字母串，最后删除整行。
       if item.action == .backspace,
          keyboardContext.hamsterConfiguration?.keyboard?.enableBackspaceSwipeUpDeleteLine ?? true {
+        if BackspaceSwipeDeletionPolicy.shouldClearComposingInput(rimeContext.userInputKey) {
+          if let controller = (actionHandler as? StandardKeyboardActionHandler)?.keyboardController {
+            controller.resetInputEngine()
+          } else {
+            rimeContext.reset()
+          }
+          if keyboardContext.enableEmbeddedInputMode {
+            keyboardContext.textDocumentProxy.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
+          }
+          return
+        }
+
+        if keyboardContext.keyboardType.isAlphabetic {
+          let deleteCount = BackspaceSwipeDeletionPolicy.alphabeticInputDeleteCount(
+            beforeInput: keyboardContext.textDocumentProxy.documentContextBeforeInput
+          )
+          if deleteCount > 0 {
+            if let controller = (actionHandler as? StandardKeyboardActionHandler)?.keyboardController {
+              controller.deleteBackward(times: deleteCount)
+              controller.performTextContextSync()
+            } else {
+              keyboardContext.textDocumentProxy.deleteBackward(times: deleteCount)
+            }
+            return
+          }
+        }
         keyboardContext.textDocumentProxy.deleteCurrentLine()
         return
       }
@@ -332,6 +402,60 @@ public extension KeyboardButton {
         break
       }
       return nil
+    }
+  }
+}
+
+private extension KeyboardButton {
+  var typingCorrectionTraceKey: String? {
+    switch item.action {
+    case .backspace:
+      return "backspace"
+    case .character(let text), .characterOfDark(let text), .characterMargin(let text):
+      return text
+    case .symbol(let symbol), .symbolOfDark(let symbol), .chineseNineGrid(let symbol):
+      return symbol.char
+    case .cleanSpellingArea:
+      return "cleanSpellingArea"
+    case .delimiter:
+      return "delimiter"
+    default:
+      return nil
+    }
+  }
+
+  var typingCorrectionTraceLabel: String {
+    if let text = item.key?.label.text, !text.isEmpty {
+      return text
+    }
+    if let text = item.action.standardButtonText(for: keyboardContext), !text.isEmpty {
+      return text
+    }
+    return typingCorrectionTraceKey ?? ""
+  }
+
+  var typingCorrectionTraceAction: String {
+    switch item.action {
+    case .backspace:
+      return "backspace"
+    case .character(let text):
+      return "character(\(text))"
+    case .characterOfDark(let text):
+      return "characterOfDark(\(text))"
+    case .characterMargin(let text):
+      return "characterMargin(\(text))"
+    case .symbol(let symbol):
+      return "symbol(\(symbol.char))"
+    case .symbolOfDark(let symbol):
+      return "symbolOfDark(\(symbol.char))"
+    case .chineseNineGrid(let symbol):
+      return "chineseNineGrid(\(symbol.char))"
+    case .cleanSpellingArea:
+      return "cleanSpellingArea"
+    case .delimiter:
+      return "delimiter"
+    default:
+      return "other"
     }
   }
 }

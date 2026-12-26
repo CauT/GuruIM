@@ -13,6 +13,23 @@ import RimeKit
 
 /// RIME 运行时上下文
 public class RimeContext {
+  static let associationQueryAdditionalInfoKey = "associationQuery"
+  static let rimeInputKeysAdditionalInfoKey = "rimeInputKeys"
+
+  public struct CandidateSelectionEvent {
+    public let index: Int
+    public let suggestion: CandidateSuggestion
+    public let composingText: String
+    public let selectedAt: Date
+
+    public init(index: Int, suggestion: CandidateSuggestion, composingText: String, selectedAt: Date) {
+      self.index = index
+      self.suggestion = suggestion
+      self.composingText = composingText
+      self.selectedAt = selectedAt
+    }
+  }
+
   /// 最大候选词数量
   public private(set) lazy var maximumNumberOfCandidateWords: Int = 100
 
@@ -63,6 +80,18 @@ public class RimeContext {
   /// 待上屏文字
   public private(set) lazy var commitText: String = ""
 
+  /// 上一次上屏的文字（用于二级联想）
+  public var lastCommittedText: String = ""
+
+  /// 获取光标前文本的闭包（由 KeyboardInputViewController 注入）
+  public var documentContextBeforeInput: (() -> String?)?
+
+  /// 计算器：当前匹配到的表达式长度。
+  public var calcExpressionLength: Int = 0
+
+  /// 下一次上屏前需要删除的字符数（仅在选中特殊候选时设置，避免误删）
+  public var pendingCommitDeleteCount: Int = 0
+
   /// T9拼音，将用户T9拼音输入还原为正常的拼音
   @MainActor
   public var t9UserInputKey: String {
@@ -99,12 +128,15 @@ public class RimeContext {
   @MainActor @Published
   public var optionState: String? = nil
 
+  /// 候选词选中回调（用于外部统计/分析）
+  public var candidateSelectionHandler: ((CandidateSelectionEvent) -> Void)?
+
   /// 划动分页模式下，当前页码，从 0 开始
   public lazy var pageIndex: Int = 0
 
   /// 根据页码计算首个候选文字索引
   public var candidateIndex: Int {
-    pageIndex * maximumNumberOfCandidateWords
+    pageIndex * candidateFetchBatchSize
   }
 
   /// switcher hotkeys
@@ -117,8 +149,12 @@ public class RimeContext {
 
   public init() {}
 
+  private var candidateFetchBatchSize: Int {
+    max(1, min(maximumNumberOfCandidateWords, 24))
+  }
+
   func setMaximumNumberOfCandidateWords(_ count: Int) {
-    self.maximumNumberOfCandidateWords = count
+    self.maximumNumberOfCandidateWords = max(1, count)
   }
 
   func setUseContextPaging(_ state: Bool) {
@@ -135,6 +171,8 @@ public extension RimeContext {
     self.pageIndex = 0
     self.userInputKey = ""
     self.selectCandidatePinyin = nil
+    self.calcExpressionLength = 0
+    self.pendingCommitDeleteCount = 0
     self.suggestions.removeAll(keepingCapacity: false)
     Rime.shared.cleanComposition()
   }
@@ -506,8 +544,239 @@ public extension RimeContext {
   /// 根据索引选择候选字
   @MainActor
   func selectCandidate(index: Int) {
-    _ = Rime.shared.selectCandidate(index: index)
+    guard index < suggestions.count else { return }
+    let suggestion = suggestions[index]
+    candidateSelectionHandler?(
+      .init(
+        index: index,
+        suggestion: suggestion,
+        composingText: userInputKey,
+        selectedAt: Date()
+      )
+    )
+    // 默认清理，只有选中特殊候选时才会重新设置
+    pendingCommitDeleteCount = 0
+
+    // 英文候选：删除当前正在输入的单词，替换为选中的补全词
+    if suggestion.index == -3 {
+      let completion = suggestion.text
+      // 选中英文补全时，才删除已输入单词
+      pendingCommitDeleteCount = calcExpressionLength
+      self.commitText = completion
+      EnglishWordFrequencyStore.shared.record(word: completion)
+      self.pageIndex = 0
+      Rime.shared.cleanComposition()
+      self.suggestions = []
+      self.userInputKey = ""
+      return
+    }
+
+    // 代码片段候选：删除当前输入的 token，替换为片段
+    if suggestion.index == -4 {
+      pendingCommitDeleteCount = calcExpressionLength
+      self.commitText = suggestion.text
+      self.pageIndex = 0
+      self.selectCandidatePinyin = nil
+      Rime.shared.cleanComposition()
+      self.suggestions = []
+      self.userInputKey = ""
+      return
+    }
+
+    // 快捷文本候选：中文组字状态下替换当前编码，英文直输状态下删除已输入触发码。
+    if suggestion.index == QuickTextStore.candidateIndex {
+      pendingCommitDeleteCount = suggestion.additionalInfo["pendingDeleteCount"] as? Int ?? 0
+      self.commitText = suggestion.text
+      self.pageIndex = 0
+      self.selectCandidatePinyin = nil
+      Rime.shared.cleanComposition()
+      self.suggestions = []
+      self.userInputKey = ""
+      return
+    }
+
+    // 计算器结果：保留上文中的表达式，追加 "=结果"。
+    if suggestion.index == -1 {
+      self.commitText = suggestion.text
+      self.pageIndex = 0
+      self.selectCandidatePinyin = nil
+      Rime.shared.cleanComposition()
+      self.suggestions = []
+      self.userInputKey = ""
+      return
+    }
+
+    // 联想候选：直接上屏，并触发下一轮联想
+    if suggestion.index == WordAssociationEngine.associationIndex {
+      let selectedText = suggestion.text
+      // 记录联想关系
+      if !lastCommittedText.isEmpty {
+        WordAssociationEngine.shared.recordAssociation(from: lastCommittedText, to: selectedText)
+      }
+      lastCommittedText = selectedText
+      self.commitText = selectedText
+
+      // 重置 RIME 状态（不调用 reset() 以避免触发候选栏折叠）
+      self.pageIndex = 0
+      self.selectCandidatePinyin = nil
+      Rime.shared.cleanComposition()
+
+      // 链式联想：选中联想词后继续显示下一轮联想
+      var nextCandidates = [CandidateSuggestion]()
+      let nextAssociations = WordAssociationEngine.shared.getAssociations(for: selectedText)
+      nextCandidates = nextAssociations.enumerated().map { i, word in
+        associationCandidateSuggestion(
+          query: selectedText,
+          offset: i,
+          word: word
+        )
+      }
+      self.suggestions = applyCandidateNegativeFeedback(to: nextCandidates, inputKeys: commitText)
+      self.userInputKey = ""
+      return
+    }
+
+    // 易错键容错候选：候选来自纠错编码的临时 RIME 查询，选中时直接提交文本。
+    if suggestion.index == FuzzyKeyCandidateProvider.candidateIndex {
+      self.commitText = suggestion.text
+      self.pageIndex = 0
+      self.selectCandidatePinyin = nil
+      Rime.shared.cleanComposition()
+      self.suggestions = []
+      self.userInputKey = ""
+      return
+    }
+
+    // 普通候选：使用候选自身保存的 RIME 绝对索引，避免中间插入特殊候选后索引错位。
+    _ = Rime.shared.selectCandidate(index: suggestion.index)
     syncContext()
+  }
+
+  func associationCandidateSuggestion(query: String, offset: Int, word: String) -> CandidateSuggestion {
+    CandidateSuggestion(
+      index: WordAssociationEngine.associationIndex,
+      label: "\(offset + 1)",
+      text: word,
+      title: word,
+      isAutocomplete: offset == 0,
+      subtitle: nil,
+      additionalInfo: [Self.associationQueryAdditionalInfoKey: query]
+    )
+  }
+
+  /// 长按删除联想候选（仅对二级联想候选生效）
+  @MainActor
+  func suppressAssociationCandidate(index: Int) {
+    guard index >= 0, index < suggestions.count else { return }
+    let suggestion = suggestions[index]
+    guard suggestion.index == WordAssociationEngine.associationIndex else { return }
+    let query = associationQuery(for: suggestion)
+    guard !query.isEmpty else { return }
+
+    WordAssociationEngine.shared.suppressAssociation(for: query, suggestion: suggestion.text)
+    suggestions.remove(at: index)
+  }
+
+  /// 删除候选词。
+  ///
+  /// 普通 RIME 候选走 librime delete_candidate，联想候选走本地联想抑制。
+  @MainActor
+  func deleteCandidate(_ suggestion: CandidateSuggestion) -> Bool {
+    if suggestion.index == WordAssociationEngine.associationIndex {
+      let query = associationQuery(for: suggestion)
+      guard !query.isEmpty else { return false }
+      WordAssociationEngine.shared.suppressAssociation(for: query, suggestion: suggestion.text)
+      suggestions.removeAll {
+        $0.id == suggestion.id ||
+          ($0.index == WordAssociationEngine.associationIndex &&
+            $0.text == suggestion.text &&
+            associationQuery(for: $0) == query)
+      }
+      return true
+    }
+
+    guard suggestion.index >= 0 else {
+      Logger.statistics.warning("RIME candidate delete ignored, unsupported candidate index: \(suggestion.index), text: \(suggestion.text)")
+      return false
+    }
+
+    let currentInputKeys = Rime.shared.getInputKeys()
+    let currentCandidateText = Rime.shared.candidateListWithIndex(index: suggestion.index, andCount: 1).first?.text
+    guard isCurrentRimeCandidate(
+      suggestion,
+      currentInputKeys: currentInputKeys,
+      candidateTextAtIndex: { _ in currentCandidateText }
+    ) else {
+      Logger.statistics.warning("RIME candidate delete ignored, stale or mismatched candidate, index: \(suggestion.index), text: \(suggestion.text)")
+      return false
+    }
+
+    let handled = Rime.shared.deleteCandidate(index: suggestion.index)
+    if handled {
+      Logger.statistics.info("RIME candidate deleted, index: \(suggestion.index), text: \(suggestion.text)")
+      syncContext()
+    } else {
+      Logger.statistics.warning("RIME candidate delete failed, index: \(suggestion.index), text: \(suggestion.text)")
+    }
+    return handled
+  }
+
+  /// 对候选做负反馈降频：记录本地惩罚分，并立即刷新候选排序。
+  @MainActor
+  func lowerCandidateFrequency(_ suggestion: CandidateSuggestion) -> Bool {
+    guard isNegativeFeedbackRankable(suggestion) else {
+      Logger.statistics.warning("RIME candidate lower-frequency ignored, unsupported candidate index: \(suggestion.index), text: \(suggestion.text)")
+      return false
+    }
+
+    let query = negativeFeedbackInputKeys(for: suggestion)
+    guard !query.isEmpty else {
+      Logger.statistics.warning("RIME candidate lower-frequency ignored, empty query, text: \(suggestion.text)")
+      return false
+    }
+
+    let handled = CandidateNegativeFeedbackStore.shared.record(
+      schemaId: currentSchema?.schemaId,
+      inputKeys: query,
+      candidateText: suggestion.text
+    )
+    guard handled else { return false }
+
+    Logger.statistics.info("RIME candidate lower-frequency recorded, index: \(suggestion.index), query: \(query), text: \(suggestion.text)")
+    if suggestion.index == WordAssociationEngine.associationIndex {
+      suggestions = applyCandidateNegativeFeedback(to: suggestions, inputKeys: query)
+    } else {
+      syncContext()
+    }
+    return true
+  }
+
+  func negativeFeedbackInputKeys(for suggestion: CandidateSuggestion) -> String {
+    if suggestion.index == WordAssociationEngine.associationIndex {
+      return associationQuery(for: suggestion)
+    }
+    let inputKeys = Rime.shared.getInputKeys().trimmingCharacters(in: .whitespacesAndNewlines)
+    if !inputKeys.isEmpty {
+      return inputKeys
+    }
+    return userInputKey.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  @MainActor
+  func isCurrentRimeCandidate(
+    _ suggestion: CandidateSuggestion,
+    currentInputKeys: String,
+    candidateTextAtIndex: (Int) -> String?
+  ) -> Bool {
+    guard suggestion.index >= 0 else { return false }
+    guard suggestions.contains(where: { $0.id == suggestion.id }) else { return false }
+    guard let capturedInputKeys = suggestion.additionalInfo[Self.rimeInputKeysAdditionalInfoKey] as? String else {
+      return false
+    }
+    guard capturedInputKeys.trimmingCharacters(in: .whitespacesAndNewlines) == currentInputKeys.trimmingCharacters(in: .whitespacesAndNewlines) else {
+      return false
+    }
+    return candidateTextAtIndex(suggestion.index) == suggestion.text
   }
 
   // 同步中文简繁状态
@@ -653,17 +922,10 @@ public extension RimeContext {
   @MainActor
   func syncContext() {
     self.pageIndex = 0
-    self.rimeContext = Rime.shared.context()
-    let userInputText = rimeContext?.composition?.preedit ?? ""
+    let context = Rime.shared.context()
+    self.rimeContext = context
+    let userInputText = context.composition?.preedit ?? ""
     let commitText = Rime.shared.getCommitText()
-    var candidates = [CandidateSuggestion]()
-    if !useContextPaging {
-      var highlightIndex = 0
-      if let menu = rimeContext?.menu {
-        highlightIndex = Int(menu.pageSize * menu.pageNo + menu.highlightedCandidateIndex)
-      }
-      candidates = self.candidateListLimit(index: candidateIndex, highlightIndex: highlightIndex, count: maximumNumberOfCandidateWords)
-    }
 
     // Logger.statistics.debug("syncContext: userInputText = \(userInputText), commitText = \(commitText)")
 
@@ -675,9 +937,67 @@ public extension RimeContext {
 
     // 如果输入状态不是待组字阶段, 则重置输入法
     if !status.isComposing {
+      // 二级联想：记录连续上屏词对，并在上屏后显示联想候选
+      if !commitText.isEmpty {
+        if !lastCommittedText.isEmpty {
+          WordAssociationEngine.shared.recordAssociation(from: lastCommittedText, to: commitText)
+        }
+        lastCommittedText = commitText
+      }
       self.commitText = commitText
-      self.reset()
+
+      // 重置 RIME 状态（不调用 reset() 以避免触发 suggestions 清空导致候选栏折叠）
+      self.pageIndex = 0
+      self.selectCandidatePinyin = nil
+      Rime.shared.cleanComposition()
+
+      // 上屏后显示联想候选词，与 userInputKey 一起原子设置
+      var nextCandidates = [CandidateSuggestion]()
+      if !commitText.isEmpty {
+        let associatedWords = WordAssociationEngine.shared.getAssociations(for: commitText)
+        nextCandidates = associatedWords.enumerated().map { i, word in
+          associationCandidateSuggestion(
+            query: commitText,
+            offset: i,
+            word: word
+          )
+        }
+      }
+
+      // 计算器功能：检查上文末尾是否构成数学表达式，结果置于候选首位
+      if let contextBefore = documentContextBeforeInput?() {
+        if let (result, exprLen) = MathExpressionEvaluator.evaluateTrailing(contextBefore) {
+          calcExpressionLength = exprLen
+          nextCandidates.insert(CandidateSuggestion(
+            index: -1,
+            label: "",
+            text: "=\(result)",
+            title: "=\(result)",
+            isAutocomplete: nextCandidates.isEmpty,
+            subtitle: nil
+          ), at: 0)
+        }
+      }
+
+      // 先设 suggestions 再设 userInputKey，确保观测者看到的 suggestions 不为空
+      self.suggestions = nextCandidates
+      self.userInputKey = ""
       return
+    }
+
+    let candidates: [CandidateSuggestion]
+    if useContextPaging {
+      candidates = self.currentPageCandidateSuggestions(from: context)
+    } else {
+      var highlightIndex = 0
+      if let menu = context.menu {
+        highlightIndex = Int(menu.pageSize * menu.pageNo + menu.highlightedCandidateIndex)
+      }
+      candidates = self.candidateListLimit(
+        index: 0,
+        highlightIndex: highlightIndex,
+        count: min(maximumNumberOfCandidateWords, candidateFetchBatchSize)
+      )
     }
 
     // 注意赋值顺序
@@ -689,45 +1009,232 @@ public extension RimeContext {
   /// 分页：下一页
   @MainActor
   func nextPage() {
-    self.pageIndex += 1
+    guard !userInputKey.isEmpty else { return }
+    let nextIndex = nextCandidateFetchIndex()
+    guard nextIndex < maximumNumberOfCandidateWords else { return }
+    self.pageIndex = nextIndex / candidateFetchBatchSize
     var highlightIndex = 0
     if let menu = rimeContext?.menu {
       highlightIndex = Int(menu.pageSize * menu.pageNo + menu.highlightedCandidateIndex)
     }
-    let candidates = self.candidateListLimit(index: candidateIndex, highlightIndex: highlightIndex, count: maximumNumberOfCandidateWords)
+    let candidates = self.candidateListLimit(
+      index: nextIndex,
+      highlightIndex: highlightIndex,
+      count: min(candidateFetchBatchSize, maximumNumberOfCandidateWords - nextIndex)
+    )
     if !candidates.isEmpty {
       self.suggestions.append(contentsOf: candidates)
     } else {
-      self.pageIndex -= 1
+      self.pageIndex = max(0, self.pageIndex - 1)
     }
   }
 
   /// 获取候选列表
-  func candidateListLimit(index: Int, highlightIndex: Int, count: Int) -> [CandidateSuggestion] {
+  func candidateListLimit(index startIndex: Int, highlightIndex: Int, count: Int) -> [CandidateSuggestion] {
     // TODO: 最大候选文字数量
-    let candidates = Rime.shared.candidateListWithIndex(index: index, andCount: count)
+    let inputKeys = Rime.shared.getInputKeys()
+    let candidates = Rime.shared.candidateListWithIndex(index: startIndex, andCount: count)
     var result: [CandidateSuggestion] = []
     // 候选文字首个索引
-    let candidateIndex = self.candidateIndex
-    for (index, candidate) in candidates.enumerated() {
-      let index = candidateIndex + index
+    for (offset, candidate) in candidates.enumerated() {
+      let index = startIndex + offset
       let suggestion = CandidateSuggestion(
         index: index,
         label: "\(index + 1)",
         text: candidate.text,
         title: candidate.text,
         isAutocomplete: index == highlightIndex,
-        subtitle: candidate.comment
+        subtitle: candidate.comment,
+        additionalInfo: [Self.rimeInputKeysAdditionalInfoKey: inputKeys]
       )
       result.append(suggestion)
     }
-    return result
+    result = applyCandidateNegativeFeedback(to: result) {
+      inputKeys
+    }
+    guard startIndex == 0 else { return result }
+    if HamsterConstants.isFuzzyKeyCorrectionCandidatesEnabled {
+      let merged = FuzzyKeyCandidateProvider.mergedCandidates(
+        inputKeys: inputKeys,
+        schemaId: currentSchema?.schemaId,
+        baseCandidates: result
+      )
+      result = applyCandidateNegativeFeedback(to: merged) {
+        inputKeys
+      }
+    }
+    return mergeQuickTextCandidates(inputKeys: inputKeys, into: result)
+  }
+
+  func mergeQuickTextCandidates(inputKeys: String, into candidates: [CandidateSuggestion]) -> [CandidateSuggestion] {
+    let entries = QuickTextStore.shared.candidateEntries(matching: inputKeys)
+    guard !entries.isEmpty else { return candidates }
+    let existingTexts = Set(candidates.map(\.text))
+    let quickTextSuggestions = entries
+      .filter { !existingTexts.contains($0.content) }
+      .enumerated()
+      .map { offset, entry in
+        CandidateSuggestion(
+          index: QuickTextStore.candidateIndex,
+          label: "快",
+          text: entry.content,
+          title: entry.title.isEmpty ? "快捷文本 \(offset + 1)" : entry.title,
+          isAutocomplete: offset == 0,
+          subtitle: entry.trigger,
+          additionalInfo: ["quickTextId": entry.id]
+        )
+      }
+    guard !quickTextSuggestions.isEmpty else { return candidates }
+    return quickTextSuggestions + candidates
+  }
+
+  func currentPageCandidateSuggestions(from context: IRimeContext) -> [CandidateSuggestion] {
+    guard let menu = context.menu else { return [] }
+    let labels = context.labels ?? []
+    let selectKeys = (menu.selectKeys ?? "").map { String($0) }
+    let baseIndex = Int(menu.pageSize * menu.pageNo)
+    let highlightedIndex = Int(menu.highlightedCandidateIndex)
+    let inputKeys = Rime.shared.getInputKeys()
+
+    var result: [CandidateSuggestion] = []
+    for (offset, candidate) in (menu.candidates ?? []).enumerated() {
+      let absoluteIndex = baseIndex + offset
+      let label = candidateLabel(
+        offset: offset,
+        absoluteIndex: absoluteIndex,
+        labels: labels,
+        selectKeys: selectKeys
+      )
+      result.append(CandidateSuggestion(
+        index: absoluteIndex,
+        label: label,
+        text: candidate.text ?? "",
+        title: candidate.text ?? "",
+        isAutocomplete: offset == highlightedIndex,
+        subtitle: candidate.comment,
+        additionalInfo: [Self.rimeInputKeysAdditionalInfoKey: inputKeys]
+      ))
+    }
+
+    result = applyCandidateNegativeFeedback(to: result) {
+      inputKeys
+    }
+    guard baseIndex == 0 else { return result }
+    if HamsterConstants.isFuzzyKeyCorrectionCandidatesEnabled {
+      let merged = FuzzyKeyCandidateProvider.mergedCandidates(
+        inputKeys: inputKeys,
+        schemaId: currentSchema?.schemaId,
+        baseCandidates: result
+      )
+      result = applyCandidateNegativeFeedback(to: merged) {
+        inputKeys
+      }
+    }
+    return mergeQuickTextCandidates(inputKeys: inputKeys, into: result)
+  }
+
+  func candidateLabel(offset: Int, absoluteIndex: Int, labels: [String], selectKeys: [String]) -> String {
+    if offset < labels.count, !labels[offset].isEmpty {
+      return labels[offset].trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    if offset < selectKeys.count, !selectKeys[offset].isEmpty {
+      return selectKeys[offset].trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    return "\(absoluteIndex + 1)"
+  }
+
+  @MainActor
+  func nextCandidateFetchIndex() -> Int {
+    let nextIndex = suggestions
+      .filter { $0.index >= 0 }
+      .map(\.index)
+      .max()
+      .map { $0 + 1 } ?? 0
+    return min(nextIndex, maximumNumberOfCandidateWords)
+  }
+
+  func applyCandidateNegativeFeedback(to candidates: [CandidateSuggestion], inputKeys: String) -> [CandidateSuggestion] {
+    applyCandidateNegativeFeedback(to: candidates) { inputKeys }
+  }
+
+  func applyCandidateNegativeFeedback(
+    to candidates: [CandidateSuggestion],
+    inputKeys: () -> String
+  ) -> [CandidateSuggestion] {
+    guard candidates.count > 1 else { return candidates }
+    let store = CandidateNegativeFeedbackStore.shared
+    guard store.hasFeedback else { return candidates }
+
+    let query = inputKeys().trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !query.isEmpty else { return candidates }
+
+    let candidateTexts = candidates
+      .filter(isNegativeFeedbackRankable)
+      .map(\.text)
+    let penalties = store.penalties(
+      schemaId: currentSchema?.schemaId,
+      inputKeys: query,
+      candidateTexts: candidateTexts
+    )
+    guard !penalties.isEmpty else { return candidates }
+
+    return candidates.enumerated()
+      .sorted { lhs, rhs in
+        let lhsPenalty = isNegativeFeedbackRankable(lhs.element) ? penalties[lhs.element.text, default: 0] : 0
+        let rhsPenalty = isNegativeFeedbackRankable(rhs.element) ? penalties[rhs.element.text, default: 0] : 0
+        let lhsScore = lhs.offset + lhsPenalty * 4
+        let rhsScore = rhs.offset + rhsPenalty * 4
+        if lhsScore == rhsScore {
+          return lhs.offset < rhs.offset
+        }
+        return lhsScore < rhsScore
+      }
+      .map(\.element)
+  }
+
+  func isNegativeFeedbackRankable(_ suggestion: CandidateSuggestion) -> Bool {
+    suggestion.index >= 0 || suggestion.index == WordAssociationEngine.associationIndex
+  }
+
+  func associationQuery(for suggestion: CandidateSuggestion) -> String {
+    if let query = suggestion.additionalInfo[Self.associationQueryAdditionalInfoKey] as? String {
+      let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !normalized.isEmpty {
+        return normalized
+      }
+    }
+    return lastCommittedText.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   @MainActor
   func deleteBackward() {
     _ = Rime.shared.inputKeyCode(XK_BackSpace)
     self.syncContext()
+  }
+
+  /// 非组字状态下检查上文是否构成数学表达式，有则显示计算候选
+  @MainActor
+  func checkCalculator() {
+    guard userInputKey.isEmpty else { return }
+    guard let contextBefore = documentContextBeforeInput?() else { return }
+
+    // 批量更新 suggestions，避免多次触发 @Published
+    var updated = suggestions.filter { $0.index != -1 }
+    calcExpressionLength = 0
+
+    if let (result, exprLen) = MathExpressionEvaluator.evaluateTrailing(contextBefore) {
+      calcExpressionLength = exprLen
+      updated.insert(CandidateSuggestion(
+        index: -1,
+        label: "",
+        text: "=\(result)",
+        title: "=\(result)",
+        isAutocomplete: updated.isEmpty,
+        subtitle: nil
+      ), at: 0)
+    }
+
+    suggestions = updated
   }
 
   /// 删除用户输入，且不需要同步 RIME 上下文

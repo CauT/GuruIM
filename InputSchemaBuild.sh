@@ -92,6 +92,10 @@ popd > /dev/null
 mkdir -p $CI_PRIMARY_REPOSITORY_PATH/Resources/SharedSupport
 (
   cp $CI_PRIMARY_REPOSITORY_PATH/Resources/SharedSupport/hamster.yaml $DST_PATH
+  # 注入 GuruIM 自定义词频
+  if [[ -f $CI_PRIMARY_REPOSITORY_PATH/Resources/SharedSupport/custom_phrase.txt ]]; then
+    cp $CI_PRIMARY_REPOSITORY_PATH/Resources/SharedSupport/custom_phrase.txt $DST_PATH/
+  fi
   cd $DST_PATH/
   zip -r SharedSupport.zip *
 ) && cp $DST_PATH/SharedSupport.zip $CI_PRIMARY_REPOSITORY_PATH/Resources/SharedSupport/
@@ -108,5 +112,11 @@ rm -rf $OUTPUT/.$input_scheme_name && \
     zip -r $input_scheme_name.zip ./*
   ) && \
   cp -R $OUTPUT/.$input_scheme_name/*.zip $CI_PRIMARY_REPOSITORY_PATH/Resources/SharedSupport/
+
+# 注入 GuruIM 自定义词频到 rime-ice.zip
+if [[ -f $CI_PRIMARY_REPOSITORY_PATH/Resources/SharedSupport/custom_phrase.txt ]]; then
+  cd $CI_PRIMARY_REPOSITORY_PATH/Resources/SharedSupport
+  zip -u rime-ice.zip -j $CI_PRIMARY_REPOSITORY_PATH/Resources/SharedSupport/custom_phrase.txt
+fi
 
 
