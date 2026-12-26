@@ -153,6 +153,9 @@ warn_on_match() {
 printf '== Hamster Performance Regression Gate ==\n'
 printf 'repo=%s\nmode=%s\nruntime_target=%s\n\n' "$ROOT_DIR" "$MODE" "$RUNTIME_TARGET"
 
+printf '== Build Inputs ==\n'
+bash "$ROOT_DIR/scripts/verify_build_inputs.sh"
+
 printf '== Static Risk Scan ==\n'
 printf 'Static scan is advisory; runtime performance benchmarks are the blocking gate.\n'
 

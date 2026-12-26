@@ -40,6 +40,29 @@ configuration, collection JSONL, or correction CSVs. A completion marker is
 written only after successful enumeration and deletion; partial cleanup retries
 on the next process launch.
 
+## Clean Checkout
+
+Run `make verify` from the repository root. The 12 XCFrameworks (arm64
+device and simulator) and both schema ZIPs are Git files, not release
+downloads. SwiftPM still resolves separate package dependencies. The main
+librime archives lack Mach-O platform tags; validate changes by linking the
+app for both destinations, not just by reading the XCFramework metadata.
+Both glog and LevelDB slices declare minimum OS 26.1, newer than the app's
+15.0 deployment target. A successful link does not verify older OS support.
+
+When refreshing the bundled defaults, run these commands from the root:
+
+```bash
+(cd Resources/SharedSupport && zip -X SharedSupport.zip hamster.yaml custom_phrase.txt && zip -X rime-ice.zip custom_phrase.txt)
+awk '{print $2}' scripts/build_inputs.sha256 | xargs shasum -a 256 > scripts/build_inputs.sha256.new
+mv scripts/build_inputs.sha256.new scripts/build_inputs.sha256
+make verify
+```
+
+Review changed hashes before committing. For a new library, add only its
+Info.plist and two static archives to the manifest and Git, not local build
+directories. Update the required frameworks in MainFlowConfigurationTests.
+
 ## Lua Repair
 
 The local librime 1.8.5 archives lacked a Lua module. Suppressing their errors

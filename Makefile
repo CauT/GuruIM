@@ -1,12 +1,9 @@
-.PHONY: framework cleanFramework scheme cleanScheme
+.PHONY: verify framework schema cleanFramework cleanSchema
 
-mkfile_path := $(abspath $(lastword $(MAKEFILE_LIST)))
-mkfile_dir := $(dir $(mkfile_path))
-framework:
-	bash ./librimeFramework.sh
-cleanFramework:
-	rm -rf Packages/RimeKit/Frameworks
-schema:
-	bash ./InputSchemaBuild.sh
-cleanSchema:
-	rm -rf .tmp Resources/SharedSupport/*.zip 
+verify:
+	bash scripts/verify_build_inputs.sh
+
+framework schema: verify
+
+cleanFramework cleanSchema:
+	@echo "Build inputs are tracked by Git; nothing to clean."

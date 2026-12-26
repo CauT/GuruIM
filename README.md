@@ -186,25 +186,19 @@ GuruIM offers two usage modes. Choose either or combine them as you see fit.
 **1. Clone the repository**
 
 ```bash
-git clone https://github.com/CauT/GuruIM.git
+git clone --branch codex/keyboard-no-voice https://github.com/CauT/GuruIM.git
 cd GuruIM
 ```
 
-**2. Download prebuilt frameworks**
+**2. Verify bundled dependencies**
 
 ```bash
-make framework
+make verify
 ```
 
-> Verify the base XCFrameworks in `Frameworks/` before continuing. If the upstream download is unavailable, use a matching local set with both device and simulator slices. The Lua plugin is separate: if `Frameworks/librimeLua.xcframework` is missing, run `scripts/build_rime_lua.sh` with Xcode, CMake and Boost 1.90 headers. See [native build inputs and checksums](docs/harness/RIME_LOGGING_REPAIR.md).
+Git includes 12 XCFrameworks (arm64 iOS and Apple silicon simulator) and both input schema ZIPs. No separate releases or Git LFS required. Xcode still needs to resolve Swift packages on first build. See [build inputs](docs/harness/RIME_LOGGING_REPAIR.md#clean-checkout).
 
-**3. Download built-in input schemas**
-
-```bash
-make schema
-```
-
-**4. Open and run**
+**3. Open and run**
 
 ```bash
 xed .
@@ -216,7 +210,7 @@ Select the `Hamster` scheme in Xcode, connect a device or simulator, and run.
 
 #### Troubleshooting
 
-- **Platform mismatch error**: Verify that the selected slice was built for the target platform. The download script does not patch platform flags.
+- **Platform mismatch error**: Verify that the selected slice was built for the target platform.
 - **Undefined symbol error**: Resolved via `-alias` linker flags in `OTHER_LDFLAGS` to bridge glog old/new API symbol differences. See `CLAUDE.md`.
 
 ---
@@ -470,25 +464,19 @@ GuruIM 提供两种使用模式，你可以根据需求灵活选择或组合使�
 **1. 克隆仓库**
 
 ```bash
-git clone https://github.com/CauT/GuruIM.git
+git clone --branch codex/keyboard-no-voice https://github.com/CauT/GuruIM.git
 cd GuruIM
 ```
 
-**2. 下载预编译 Framework**
+**2. 校验内置依赖**
 
 ```bash
-make framework
+make verify
 ```
 
-> 继续前检查 `Frameworks/` 中的基础库。若上游下载不可用，需使用匹配的本地真机和模拟器双平台库。Lua 插件独立构建：缺少 `Frameworks/librimeLua.xcframework` 时，安装 Xcode、CMake 和 Boost 1.90 头文件后运行 `scripts/build_rime_lua.sh`。详见[构建输入与校验值](docs/harness/RIME_LOGGING_REPAIR.md)。
+仓库包含 12 个 XCFramework（arm64 真机和 Apple 芯片模拟器）及两个输入方案 ZIP，无需额外下载 Release 或使用 Git LFS。首次构建仍需 Xcode 解析 Swift 包。详见[构建输入说明](docs/harness/RIME_LOGGING_REPAIR.md#clean-checkout)。
 
-**3. 下载内置输入方案**
-
-```bash
-make schema
-```
-
-**4. 打开项目并运行**
+**3. 打开项目并运行**
 
 ```bash
 xed .
@@ -500,7 +488,7 @@ xed .
 
 #### 常见问题
 
-- **编译报 platform 不匹配**：核对选用的库切片是否针对目标平台构建。下载脚本不会修补平台标记。
+- **编译报 platform 不匹配**：核对选用的库切片是否针对目标平台构建。
 - **链接报符号找不到**：已通过 `OTHER_LDFLAGS` 中的 `-alias` 桥接 glog 新旧 API 符号差异，详见 `CLAUDE.md`。
 
 ---

@@ -53,6 +53,7 @@ final class MainFlowConfigurationTests: XCTestCase {
     let requiredFrameworks = [
       "boost_atomic",
       "boost_filesystem",
+      "boost_locale",
       "boost_regex",
       "boost_system",
       "libglog",

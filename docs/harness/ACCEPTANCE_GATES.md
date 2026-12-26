@@ -24,6 +24,10 @@ scripts/perf_gate.sh
 
 The default gate runs both hot-path performance tests and main-flow configuration tests. `MainFlowConfigurationTests` protects host/keyboard bundle IDs, App Group entitlements, keyboard extension plist shape, host app handoff capabilities, first-launch RIME zip resources, required RIME xcframework device/simulator slices, and the current runtime feature-gate defaults.
 
+The gate first runs the same build-input checks as `make verify`. For changes
+to binary dependencies or bundled resources, also build the full Hamster
+scheme for an arm64 simulator from a clean Git export, not a populated workspace.
+
 For HamsterKeyboardKit package XCTest validation, use the package-local Xcode
 iOS Simulator runner:
 

@@ -3,36 +3,20 @@ on:
   push:
     branches:
       - main
+      - codex/keyboard-no-voice
   pull_request:
     branches:
       - main
 
 jobs:
   build:
-    runs-on: macos-13
+    runs-on: macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
-        with:
-          submodules: true
+        uses: actions/checkout@v4
 
-      - name: Download Frameworks
-        uses: robinraju/release-downloader@v1.7
-        with:
-          repository: "imfuxiao/LibrimeKit"
-          latest: true
-          fileName: "Frameworks.tgz"
-
-      - name: Un-tar Frameworks
-        run: |
-          tar -xzf Frameworks.tgz -C Frameworks/..
-
-      - name: Build Schemas
-        run: |
-          make schema
-
-      - name: Select Xcode
-        run: sudo xcode-select -s "/Applications/Xcode_15.0.1.app"
+      - name: Verify native libraries and schemas
+        run: make verify
 
       - name: Compile
         run: |
@@ -43,7 +27,7 @@ jobs:
           tar -acf Hamster.xcarchive.tgz Hamster.xcarchive
 
       - name: Upload xcarchive
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: Hamster-ios-arm64-xcarchive
           path: Hamster.xcarchive.tgz
