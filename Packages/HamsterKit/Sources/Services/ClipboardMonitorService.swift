@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 
 /// 剪贴板监听服务 - 记录每次剪贴板内容变化（文字、图片、Emoji）
-/// 键盘扩展和主 App 共享同一个单例（通过 App Group）
+/// 键盘扩展和主 App 通过 App Group 共享文件
 public class ClipboardMonitorService {
   public static let shared = ClipboardMonitorService()
 
@@ -170,21 +170,7 @@ public class ClipboardMonitorService {
 
   private func writeEntry(_ entry: ClipboardEntry) {
     guard entry.isMeaningful, let url = dailyFileURL(for: entry.timestamp) else { return }
-    do {
-      let data = try encoder.encode(entry)
-      guard var line = String(data: data, encoding: .utf8) else { return }
-      line += "\n"
-      if fileManager.fileExists(atPath: url.path) {
-        let handle = try FileHandle(forWritingTo: url)
-        handle.seekToEndOfFile()
-        handle.write(Data(line.utf8))
-        handle.closeFile()
-      } else {
-        try line.write(to: url, atomically: false, encoding: .utf8)
-      }
-    } catch {
-      // 键盘扩展不能崩溃，静默失败
-    }
+    try? RecordFile.append(encoder.encode(entry), to: url)
   }
 
   // MARK: - Read
@@ -227,18 +213,12 @@ public class ClipboardMonitorService {
   public func deleteEntry(id: UUID, for date: Date) {
     guard let url = dailyFileURL(for: date) else { return }
     let all = entries(for: date)
+    guard (try? RecordFile.delete(id, from: url)) != nil else { return }
     // 删除该条目引用的图片
     if let entry = all.first(where: { $0.id == id }), let filename = entry.imageFilename {
       if let imgURL = imagesURL?.appendingPathComponent(filename) {
         try? fileManager.removeItem(at: imgURL)
       }
-    }
-    let remaining = all.filter { $0.id != id }
-    if remaining.isEmpty {
-      try? fileManager.removeItem(at: url)
-    } else {
-      let lines = remaining.compactMap { try? encoder.encode($0) }.compactMap { String(data: $0, encoding: .utf8) }
-      try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
     }
   }
 

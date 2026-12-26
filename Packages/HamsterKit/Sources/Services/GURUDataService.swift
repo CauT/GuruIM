@@ -1,7 +1,7 @@
 import Foundation
 
 /// GURU 数据服务 - 本地存储、读取、上传 iCloud
-/// 键盘扩展和主 App 共享同一个单例（通过 App Group）
+/// 键盘扩展和主 App 通过 App Group 共享文件
 public class GURUDataService {
   public static let shared = GURUDataService()
 
@@ -57,21 +57,7 @@ public class GURUDataService {
 
   private func writeEntry(_ entry: GURUEntry) {
     guard let url = dailyFileURL(for: entry.startTime) else { return }
-    do {
-      let data = try encoder.encode(entry)
-      guard var line = String(data: data, encoding: .utf8) else { return }
-      line += "\n"
-      if fileManager.fileExists(atPath: url.path) {
-        let handle = try FileHandle(forWritingTo: url)
-        handle.seekToEndOfFile()
-        handle.write(Data(line.utf8))
-        handle.closeFile()
-      } else {
-        try line.write(to: url, atomically: false, encoding: .utf8)
-      }
-    } catch {
-      // 键盘扩展不能崩溃，静默失败
-    }
+    try? RecordFile.append(encoder.encode(entry), to: url)
   }
 
   // MARK: - Read
@@ -117,18 +103,12 @@ public class GURUDataService {
 
   public func deleteEntry(id: UUID, for date: Date) {
     guard let url = dailyFileURL(for: date) else { return }
-    let remaining = entries(for: date).filter { $0.id != id }
-    if remaining.isEmpty {
-      try? fileManager.removeItem(at: url)
-    } else {
-      let lines = remaining.compactMap { try? encoder.encode($0) }.compactMap { String(data: $0, encoding: .utf8) }
-      try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
-    }
+    writeQueue.sync { try? RecordFile.delete(id, from: url) }
   }
 
   public func deleteEntries(for date: Date) {
     guard let url = dailyFileURL(for: date) else { return }
-    try? fileManager.removeItem(at: url)
+    writeQueue.sync { try? RecordFile.removeDay(at: url) }
   }
 
   public func deleteAllEntries() {
@@ -187,17 +167,13 @@ public class GURUDataService {
         let filename = Self.dateFormatter.string(from: date) + ".jsonl"
         let destURL = guruiCloudURL.appendingPathComponent(filename)
         do {
-          if self.fileManager.fileExists(atPath: destURL.path) {
-            let localContent = try String(contentsOf: localURL, encoding: .utf8)
-            let handle = try FileHandle(forWritingTo: destURL)
-            handle.seekToEndOfFile()
-            handle.write(Data(localContent.utf8))
-            handle.closeFile()
-          } else {
-            try self.fileManager.copyItem(at: localURL, to: destURL)
-          }
+          let snapshot = try self.writeQueue.sync { try Data(contentsOf: localURL) }
+          try RecordFile.merge(snapshot, into: destURL)
           uploadedCount += 1
-        } catch {}
+        } catch {
+          DispatchQueue.main.async { completion(.failure(error)) }
+          return
+        }
         progress?(Double(index + 1) / Double(total))
       }
       DispatchQueue.main.async {
